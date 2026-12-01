@@ -146,6 +146,47 @@ static ssize_t battery_capacity_show(struct device *dev,
 
 static DEVICE_ATTR_RO(battery_capacity);
 
+/* Battery full (design) capacity in mAh — writable so larger packs report
+ * correct design capacity / remaining capacity / estimated runtime. */
+static ssize_t battery_full_capacity_show(struct device *dev,
+                                          struct device_attribute *attr,
+                                          char *buf) {
+  struct pipower5_device *pi_dev = dev_get_drvdata(dev);
+  int ret;
+
+  mutex_lock(&pi_dev->lock);
+  ret = snprintf(buf, PAGE_SIZE, "%u\n", pi_dev->design_capacity_mah);
+  mutex_unlock(&pi_dev->lock);
+
+  return ret;
+}
+
+static ssize_t battery_full_capacity_store(struct device *dev,
+                                           struct device_attribute *attr,
+                                           const char *buf, size_t count) {
+  struct pipower5_device *pi_dev = dev_get_drvdata(dev);
+  unsigned long value;
+  int ret;
+
+  ret = kstrtoul(buf, 10, &value);
+  if (ret)
+    return ret;
+
+  if (value < PIPOWER5_BATTERY_CAPACITY_MIN_MAH ||
+      value > PIPOWER5_BATTERY_CAPACITY_MAX_MAH)
+    return -EINVAL;
+
+  mutex_lock(&pi_dev->lock);
+  pi_dev->design_capacity_mah = (u32)value;
+  mutex_unlock(&pi_dev->lock);
+
+  return count;
+}
+
+static struct device_attribute dev_attr_battery_full_capacity = __ATTR(
+    battery_full_capacity, 0664, battery_full_capacity_show,
+    battery_full_capacity_store);
+
 /* Power source attribute */
 static ssize_t power_source_show(struct device *dev,
                                  struct device_attribute *attr, char *buf) {
@@ -972,7 +1013,7 @@ static void pipower5_pft_work_func(struct work_struct *work) {
                         pi_dev->pft_bat_pct_start - bat_pct_end : 0;
       s32 avail_pct = (s32)bat_pct_end - (s32)pi_dev->shutdown_percentage;
       u32 avail_cap = avail_pct > 0 ?
-                      (u32)avail_pct * PIPOWER5_BATTERY_FULL_CHARGE_MAH * 9 / 1000 : 0;
+                      (u32)avail_pct * pi_dev->design_capacity_mah * 9 / 1000 : 0;
 
       scnprintf(pi_dev->pft_result, sizeof(pi_dev->pft_result),
         "{\"elapsed_s\":%u,\"samples\":%u,"
@@ -1146,9 +1187,9 @@ void pipower5_stats_update(struct pipower5_device *pi_dev) {
        * Simple: use current sample directly (updated at 1Hz, already stable). */
       avg_ma = (u32)(-batt_cur);
       if (avg_ma == 0) avg_ma = 1;
-      /* Capacity available: remaining_pct% of 2000mAh × 0.9 (usable) */
+      /* Capacity available: remaining_pct% of design capacity × 0.9 (usable) */
       pi_dev->estimated_runtime =
-          (u32)((u64)remaining_pct * PIPOWER5_BATTERY_FULL_CHARGE_MAH * 9 *
+          (u32)((u64)remaining_pct * pi_dev->design_capacity_mah * 9 *
                 3600 / (avg_ma * 1000));
     }
   }
@@ -1185,6 +1226,7 @@ static struct attribute *pipower5_attrs[] = {
     &dev_attr_battery_power.attr,
     &dev_attr_battery_percentage.attr,
     &dev_attr_battery_capacity.attr,
+    &dev_attr_battery_full_capacity.attr,
     &dev_attr_power_source.attr,
     &dev_attr_is_input_plugged_in.attr,
     &dev_attr_is_charging.attr,

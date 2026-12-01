@@ -90,10 +90,10 @@ static int pipower5_power_get_property(struct power_supply *psy,
       break;
   case POWER_SUPPLY_PROP_CHARGE_FULL:
   case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
-      val->intval = PIPOWER5_BATTERY_FULL_CHARGE_MAH * 1000; // mAh to uAh
+      val->intval = pi_dev->design_capacity_mah * 1000; // mAh to uAh
       break;
   case POWER_SUPPLY_PROP_CHARGE_NOW:
-      val->intval = (PIPOWER5_BATTERY_FULL_CHARGE_MAH * pi_dev->battery_percentage / 100) * 1000; // mAh to uAh
+      val->intval = (pi_dev->design_capacity_mah * pi_dev->battery_percentage / 100) * 1000; // mAh to uAh
       break;
   case POWER_SUPPLY_PROP_MODEL_NAME:
       val->strval = "PiPower 5";

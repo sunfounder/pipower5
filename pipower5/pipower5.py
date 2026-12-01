@@ -1,7 +1,7 @@
 from enum import IntEnum, StrEnum
 from .device import check_pipower5_connected, DEVICE_PATH
 
-BAT_MAX_CAPACITY = 2000  # mAh
+BAT_MAX_CAPACITY = 2000  # mAh - fallback if the driver lacks battery_full_capacity
 
 
 class PowerSource(IntEnum):
@@ -41,8 +41,23 @@ class PiPower5:
 
     BAT_MAX_CAPACITY = BAT_MAX_CAPACITY
 
+    @classmethod
+    def read_battery_full_capacity(cls):
+        """Design capacity in mAh, as configured in the driver
+        (sysfs battery_full_capacity; set it when using a larger pack)."""
+        try:
+            return cls._read_sysfs_int("battery_full_capacity")
+        except (OSError, ValueError):
+            return BAT_MAX_CAPACITY
+
     def __init__(self):
         check_pipower5_connected()
+        # Keep the attribute in sync with the driver config for callers that
+        # still read PiPower5.BAT_MAX_CAPACITY directly.
+        try:
+            self.BAT_MAX_CAPACITY = self.read_battery_full_capacity()
+        except Exception:
+            pass
 
     # ---- SysFS helpers ----
 

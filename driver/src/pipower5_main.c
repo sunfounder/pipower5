@@ -18,6 +18,7 @@
 #include <linux/hwmon.h>
 #include <linux/i2c.h>
 #include <linux/init.h>
+#include <linux/kernel.h>
 #include <linux/kmod.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
@@ -49,6 +50,12 @@ MODULE_PARM_DESC(volume, "Buzzer volume 0-10 (default 3)");
 unsigned int shutdown_pct = 10;
 module_param_named(shutdown_percentage, shutdown_pct, uint, 0644);
 MODULE_PARM_DESC(shutdown_percentage, "Auto-shutdown battery % (default 10)");
+
+unsigned int capacity_mah = PIPOWER5_BATTERY_FULL_CHARGE_MAH;
+module_param(capacity_mah, uint, 0644);
+MODULE_PARM_DESC(capacity_mah,
+                 "Battery design capacity in mAh (default 2000, range "
+                 "500-20000; override at runtime via sysfs battery_full_capacity)");
 
 /*
  * Fix sysfs permissions for non-root users.
@@ -344,6 +351,9 @@ static int pipower5_probe(struct i2c_client *client) {
   /* Apply module parameters to hardware */
   pi_dev->buzzer_volume = (u8)buzzer_volume;
   pi_dev->shutdown_percentage = (u8)shutdown_pct;
+  pi_dev->design_capacity_mah =
+      (u32)clamp_t(uint, capacity_mah, PIPOWER5_BATTERY_CAPACITY_MIN_MAH,
+                   PIPOWER5_BATTERY_CAPACITY_MAX_MAH);
   /* MCU register accepts 0-10 directly */
   __pipower5_write_byte(pi_dev, REG_WRITE_BUZZER_VOL, (u8)buzzer_volume);
   __pipower5_write_byte(pi_dev, REG_WRITE_SHUTDOWN_PERCENTAGE, (u8)shutdown_pct);

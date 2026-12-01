@@ -6,6 +6,7 @@
 Kernel Driver (pipower5.ko)
   └── /sys/class/pipower5/pipower5/   sysfs interface
       ├── battery_voltage, battery_current, ...
+      ├── battery_full_capacity (RW, mAh — set for larger packs)
       ├── buzz_on, buzzer_volume, buzzer_play
       ├── power_failure_test, estimated_runtime
       └── shutdown_percentage, shutdown_request
