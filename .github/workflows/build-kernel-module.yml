@@ -111,14 +111,10 @@ jobs:
           zip -qr out/driver.zip driver
           zip -qr out/email_templates.zip email_templates
           ls -lh out
-      - name: Upload release assets
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          files: out/*.zip
-          fail_on_unmatched_files: true
-          overwrite_files: true
-          prerelease: ${{ contains(github.ref_name, 'pre') || contains(github.ref_name, 'test') }}
+          name: source-zips
+          path: out/*.zip
 
   build:
     needs: discover
@@ -177,11 +173,31 @@ jobs:
           cp driver/pipower5.ko "out/pipower5-${{ matrix.kernel }}-arm64.ko"
           cp driver/sunfounder-pipower5.dtbo "out/sunfounder-pipower5-${{ matrix.kernel }}-arm64.dtbo"
 
-      - name: Upload release assets
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          files: out/*
-          fail_on_unmatched_files: true
-          overwrite_files: true
-          prerelease: ${{ contains(github.ref_name, 'pre') || contains(github.ref_name, 'test') }}
+          name: ko-${{ matrix.kernel }}
+          path: out/*
+
+  release:
+    needs: [source, build]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -lh dist
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            PRERELEASE=""
+            case "$TAG" in *pre*|*test*) PRERELEASE="--prerelease" ;; esac
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "$TAG" --notes "Prebuilt pipower5 kernel modules" $PRERELEASE
+          fi
+          gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
