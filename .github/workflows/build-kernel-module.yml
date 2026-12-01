@@ -166,17 +166,14 @@ jobs:
           make -C /usr/src/linux-headers-${{ matrix.kernel }} \
             M="$PWD/driver" ARCH=arm64 modules
           cd driver
-          dtc -@ -I dts -O dtb -o sunfounder-pipower5.dtbo sunfounder-pipower5-overlay.dts || true
-          xz -9 pipower5.ko
-          echo "built pipower5.ko.xz"
+          dtc -@ -I dts -O dtb -o sunfounder-pipower5.dtbo sunfounder-pipower5-overlay.dts
+          ls -l pipower5.ko sunfounder-pipower5.dtbo
 
       - name: Stage artifacts
         run: |
           mkdir -p out
-          cp driver/pipower5.ko.xz "out/pipower5-${{ matrix.kernel }}-arm64.ko.xz"
-          if [ -f driver/sunfounder-pipower5.dtbo ]; then
-            cp driver/sunfounder-pipower5.dtbo "out/sunfounder-pipower5-${{ matrix.kernel }}-arm64.dtbo"
-          fi
+          cp driver/pipower5.ko "out/pipower5-${{ matrix.kernel }}-arm64.ko"
+          cp driver/sunfounder-pipower5.dtbo "out/sunfounder-pipower5-${{ matrix.kernel }}-arm64.dtbo"
 
       - name: Upload release assets
         if: startsWith(github.ref, 'refs/tags/')
