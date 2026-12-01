@@ -98,12 +98,13 @@ def main():
     parser.add_argument("-cp", "--config-path", nargs='?', default='', help="Config path")
 
     parser.add_argument('-sp', '--shutdown-percentage', nargs='?', default='', help='Set shutdown percentage, leave empty to read')
+    parser.add_argument('-bfc', '--battery-full-capacity', nargs='?', default='', help='Set battery full (design) capacity in mAh, leave empty to read')
     parser.add_argument('-iv', '--input-voltage', action='store_true', help='Read input voltage')
     parser.add_argument('-ic', '--input-current', action='store_true', help='Read input current')
     parser.add_argument('-ov', '--output-voltage', action='store_true', help='Read output voltage')
     parser.add_argument('-oc', '--output-current', action='store_true', help='Read output current')
     parser.add_argument('-bv', '--battery-voltage', action='store_true', help='Read battery voltage')
-    parser.add_argument('-bc', '--battery-current', action='store_true', help='Read battery current')
+    parser.add_argument('-bc', '--battery-current', action='store_true', help='Read battery current (positive for both charging and discharging - use -ichg for charging state)')
     parser.add_argument('-bp', '--battery-percentage', action='store_true', help='Read battery percentage')
     parser.add_argument('-bs', '--battery-source', action='store_true', help='Read battery source')
     parser.add_argument('-ii', '--is-input-plugged_in', action='store_true', help='Read is input plugged in')
@@ -115,14 +116,14 @@ def main():
     parser.add_argument('-fv', '--firmware', action='store_true', help='PiPower5 MCU firmware version')
     parser.add_argument('-dv', '--driver-version', action='store_true', help='PiPower5 kernel driver version')
     parser.add_argument('-pfs', '--power-failure-simulation', nargs='?', default='', help='Power failure simulation (seconds)')
-    parser.add_argument("-seo", '--send-email-on', nargs='?', default='', help=f"Send email on events (comma-separated)")
+    parser.add_argument("-seo", '--send-email-on', nargs='*', default=None, help="Send email on events (space or comma separated; leave empty to read)")
     parser.add_argument("-set", '--send-email-to', nargs='?', default='', help="Email recipient address")
     parser.add_argument("-ss", '--smtp-server', nargs='?', default='', help="SMTP server")
     parser.add_argument("-smp", '--smtp-port', nargs='?', default='', help="SMTP port")
     parser.add_argument("-se", '--smtp-email', nargs='?', default='', help="SMTP email")
     parser.add_argument("-spw", '--smtp-password', nargs='?', default='', help="SMTP password")
     parser.add_argument("-ssc", '--smtp-security', nargs='?', default='', help="SMTP security: none, ssl, tls")
-    parser.add_argument("-bzo", '--buzz-on', nargs='?', default='', help='Buzzer event bitmask (e.g. 0x7F), leave empty to read')
+    parser.add_argument("-bzo", '--buzz-on', nargs='*', default=None, help='Buzzer event bitmask (e.g. 0x7F), leave empty to read')
     parser.add_argument("-bzv", '--buzzer-volume', nargs='?', default='', help='Buzzer volume (0-10), leave empty to read')
     parser.add_argument("-bzt", '--buzzer-test', nargs='?', default='', help='Test buzzer: event name or frequency')
 
@@ -328,6 +329,18 @@ def main():
                 if pipower5.read_shutdown_percentage() == int(args.shutdown_percentage):
                     print(f"Success, shutdown battery percentage: {pipower5.read_shutdown_percentage()}%")
     
+    if args.battery_full_capacity != '':
+        if args.battery_full_capacity == None:
+            print(f"Battery full capacity: {pipower5.read_battery_full_capacity()} mAh")
+        else:
+            try:
+                capacity = int(args.battery_full_capacity)
+            except ValueError:
+                print("Failed, battery full capacity should be a number (mAh)")
+                quit()
+            ok, message = pipower5.write_battery_full_capacity(capacity)
+            print(("Success, battery full capacity: " if ok else "Failed, ") + message)
+
     if args.input_voltage:
         print(f"Input voltage: {pipower5.read_input_voltage()} mV")
     if args.input_current:
@@ -383,6 +396,7 @@ Internal:
     max charging current: {pipower5.get_max_charge_current()} mA
     default on: {'on' if pipower5.read_default_on() else 'off'}
     shutdown percentage: {pipower5.read_shutdown_percentage()} %
+    battery full capacity: {pipower5.read_battery_full_capacity()} mAh
 
 Versions:
     python:   {__version__}
@@ -405,15 +419,16 @@ Versions:
                 pass
         pipower5.power_failure_simulation(test_time)
     # send email config
-    if args.send_email_on != '':
-        if args.send_email_on == None:
+    if args.send_email_on is not None:
+        if not args.send_email_on:
             print(f"Send email on: {current_config['system']['send_email_on']}")
         else:
             import json as _json
+            _events = [e.strip() for v in args.send_email_on for e in str(v).split(',') if e.strip()]
             email_cfg = _json.loads(_json.dumps(current_config['system']))
-            email_cfg['send_email_on'] = args.send_email_on.split(',')
-            new_sys_config['send_email_on'] = email_cfg['send_email_on']
-            print(f"Set Send email on: {new_sys_config['send_email_on']}")
+            email_cfg['send_email_on'] = _events
+            new_sys_config['send_email_on'] = _events
+            print(f"Set Send email on: {_events}")
     if args.send_email_to != '':
         if args.send_email_to == None:
             print(f"Send email to: {current_config['system']['send_email_to']}")
@@ -450,22 +465,21 @@ Versions:
                 quit()
             new_sys_config['smtp_security'] = sec
     # buzzer
-    if args.buzz_on != '':
-        if args.buzz_on == None:
+    if args.buzz_on is not None:
+        if not args.buzz_on:
             mask = pipower5.get_buzz_on()
             events = pipower5._bitmask_to_events(mask)
             print(f"Buzz on: 0x{mask:02X} => {events}")
         else:
-            # Accept comma-separated event names or hex bitmask
-            val = args.buzz_on
-            if val.startswith("0x") or val.startswith("0X"):
-                mask = val
+            # Accept space/comma separated event names or a hex bitmask
+            events = [e.strip() for v in args.buzz_on for e in str(v).split(',') if e.strip()]
+            if len(events) == 1 and (events[0].startswith("0x") or events[0].startswith("0X")):
+                mask = events[0]
             else:
-                events = [e.strip() for e in val.split(",")]
                 mask = f"0x{pipower5._events_to_bitmask(events):02X}"
             pipower5._write_sysfs("buzz_on", mask)
-            new_sys_config['pipower5_buzz_on'] = [e.strip() for e in val.split(",")] if not val.startswith("0x") else val
-            print(f"Set buzz_on: {mask}")
+            new_sys_config['pipower5_buzz_on'] = events
+            print(f"Set buzz_on: {mask} => {events}")
     if args.buzzer_volume != '':
         if args.buzzer_volume == None:
             print(f"Buzzer volume: {pipower5.read_buzzer_volume()}")
@@ -476,6 +490,12 @@ Versions:
             print(f"Set buzzer volume: {vol}")
     if args.buzzer_test != '':
         if args.buzzer_test == None:
+            try:
+                _seq = pipower5._read_sysfs("buzz_seq")
+                _names = [ln.split("=")[0].strip() for ln in str(_seq).splitlines() if "=" in ln]
+                print("Available events: " + ", ".join(_names))
+            except Exception:
+                pass
             print("Usage: --buzzer-test <frequency> (e.g. 440) or --buzzer-test <event_name>")
         else:
             from .device import DEVICE_PATH as _DP
@@ -485,7 +505,10 @@ Versions:
                 pipower5._write_sysfs("buzzer_play", str(freq))
                 print(f"Playing {freq}Hz for 5s...")
             except ValueError:
-                print(f"Event '{val}' - buzzer auto-triggers on kernel events. Use frequency value to test manually.")
+                # The kernel driver also accepts an event name on buzzer_play (see the
+                # buzz_seq sysfs); pass it straight through so the sequence plays.
+                pipower5._write_sysfs("buzzer_play", val)
+                print(f"Playing buzz sequence for event '{val}'...")
 
     # ── Also sync to pironman5 config if running under pironman5 ──────
     def _sync_to_pironman5_config(patches):

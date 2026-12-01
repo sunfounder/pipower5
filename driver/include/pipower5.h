@@ -79,7 +79,7 @@
 #define PIPOWER5_BATTERY_PCT_MAX_JUMP 20            /* % per poll */
 
 /* Driver version */
-#define PIPOWER5_DRIVER_VERSION "2.1.1"
+#define PIPOWER5_DRIVER_VERSION "2.1.5"
 
 /* Device ID values */
 #define PIPOWER5_DEVICE_ID 0x50 /* Example device ID */
@@ -89,10 +89,12 @@
 #define PIPOWER5_BUTTON_POLL_INTERVAL 20  /* 50 Hz for responsive button */
 
 /* Constants */
-#define PIPOWER5_BATTERY_MAX_VOLTAGE 8400 /* mV */
+#define PIPOWER5_BATTERY_MAX_VOLTAGE 8400 /* mV - 2S full charge (4.2V/cell) */
 #define PIPOWER5_BATTERY_STANDARD_VOLTAGE 7400 /* mV */
-#define PIPOWER5_BATTERY_MIN_VOLTAGE 6400 /* mV */
-#define PIPOWER5_BATTERY_FULL_CHARGE_MAH 2000 /* mAh */
+#define PIPOWER5_BATTERY_MIN_VOLTAGE 6000 /* mV - matches firmware 0% point */
+#define PIPOWER5_BATTERY_FULL_CHARGE_MAH 2000 /* mAh - default design capacity */
+#define PIPOWER5_BATTERY_CAPACITY_MIN_MAH 500 /* mAh - lower bound accepted by sysfs */
+#define PIPOWER5_BATTERY_CAPACITY_MAX_MAH 20000 /* mAh - upper bound accepted by sysfs */
 
 /* Buzzer playback */
 #define PIPOWER5_MAX_BUZZER_SEQUENCE 32
@@ -142,6 +144,7 @@ struct pipower5_device {
   u8 last_power_button_state;
   unsigned long button_event_jiffies;  /* timestamp for 2s hold */
   u8 charge_current_max;
+  u32 design_capacity_mah;  /* runtime design capacity, sysfs battery_full_capacity */
   struct input_dev *input_dev;
 
   /* VBUS control (for power failure simulation) */

@@ -2,19 +2,59 @@
 
 UPS HAT for Raspberry Pi 5 — I2C-based kernel driver with sysfs interface.
 
-## Quick Install
+## Install
 
-PiPower 5 standalone:
+Three ways to use PiPower 5 — pick the one that matches what you need.
+
+### 1. Full experience (recommended)
+
+Installs the complete Pironman 5 software stack for PiPower 5: kernel driver,
+the `pipower5` CLI, **Web dashboard (port 34001)**, email notifications and the
+pm_auto addon. This is the same path our tutorials use.
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/sunfounder/pironman5/ups/install.sh | sudo bash -s -- --variant pipower5
+curl -sSL https://raw.githubusercontent.com/sunfounder/pironman5/v1/install.sh | sudo bash -s -- --pipower5
 ```
 
-Or as Pironman 5 plugin:
+### 2. Driver only
+
+Just the UPS behaviour — charging, low-battery notification, safe shutdown,
+indicator LEDs. No dashboard, no extra services.
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/sunfounder/pironman5/ups/install.sh | sudo bash -s -- --variant ups
+git clone -b main https://github.com/sunfounder/pipower5.git
+cd pipower5/driver && make && sudo make install && sudo reboot
 ```
+
+Requires kernel headers (`sudo apt install linux-headers-$(uname -r)`).
+
+### 3. Driver + Python library
+
+For reading sensors or driving the board from your own code:
+
+```bash
+sudo pip3 install pipower5
+pipower5 doctor          # verify the hardware
+```
+
+```python
+from pipower5 import PiPower5
+p = PiPower5()
+print(p.read_battery_percentage(), p.read_battery_voltage())
+```
+
+### Using a larger battery pack
+
+The default battery is 2S 2000 mAh. If you replace it with a bigger pack
+(e.g. 2S2P 7000 mAh), tell the driver its capacity so the design capacity,
+available capacity and estimated runtime are correct:
+
+```bash
+sudo pipower5 -bfc 7000    # persist across reboots (writes /etc/modprobe.d/pipower5.conf)
+pipower5 -bfc              # read the current value
+```
+
+Battery percentage itself comes from the MCU (voltage based) and needs no change.
 
 ## CLI Usage
 
@@ -22,6 +62,8 @@ curl -sSL https://raw.githubusercontent.com/sunfounder/pironman5/ups/install.sh 
 pipower5 -a                  # Show all status
 pipower5 -bv                 # Battery voltage
 pipower5 -bp                 # Battery percentage
+pipower5 -sp 20              # Shutdown percentage (10-100)
+pipower5 -bfc 7000           # Battery full capacity in mAh (see below)
 pipower5 --power-failure-simulation 60  # Battery runtime test (60s)
 pipower5 --buzz-on           # Show buzzer event settings
 pipower5 --buzzer-volume 8   # Set buzzer volume (0-10)

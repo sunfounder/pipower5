@@ -1,0 +1,206 @@
+name: build-kernel-module
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      kernel:
+        description: "Build one kernel only, e.g. 6.12.109+rpt-rpi-v8 (blank = the matrix)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  SUITES: "bookworm trixie"
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    container: debian:bookworm
+    outputs:
+      matrix: ${{ steps.gen.outputs.matrix }}
+    steps:
+      - name: Fetch Raspberry Pi apt indexes
+        shell: bash
+        run: |
+          export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl python3 gzip
+          mkdir -p /tmp/idx
+          for suite in $SUITES; do
+            for a in arm64 armhf; do
+              curl -fsSL "http://archive.raspberrypi.com/debian/dists/$suite/main/binary-$a/Packages.gz" \
+                | gunzip > "/tmp/idx/$a-$suite"
+            done
+          done
+          wc -l /tmp/idx/*
+
+      - name: Generate kernel matrix
+        id: gen
+        shell: bash
+        run: |
+          export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+          if [ -n "${{ inputs.kernel }}" ]; then
+            K="${{ inputs.kernel }}"
+            case "$K" in
+              *2712*) V=2712 ;;
+              *v8*)   V=v8 ;;
+              *)      echo "unsupported kernel: $K" >&2; exit 1 ;;
+            esac
+            printf '[{"headers":"linux-headers-%s","kernel":"%s","variant":"%s"}]' "$K" "$K" "$V" > /tmp/matrix.json
+            echo "matrix=$(cat /tmp/matrix.json)" >> "$GITHUB_OUTPUT"
+            cat /tmp/matrix.json
+            exit 0
+          fi
+          python3 - <<'PY' > /tmp/matrix.json
+          import json, os, re
+
+          found = set()
+          for suite in os.environ.get("SUITES", "bookworm trixie").split():
+              path = "/tmp/idx/arm64-" + suite
+              if not os.path.exists(path):
+                  continue
+              with open(path) as f:
+                  for line in f:
+                      m = re.match(r"Package: linux-headers-(\d+\.\d+\.\d+\+rpt-rpi-(?:v8|2712))$",
+                                   line.strip())
+                      if m:
+                          found.add(m.group(1))
+
+          def key(v):
+              m = re.match(r"(\d+)\.(\d+)\.(\d+)", v)
+              return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
+
+          def series(v):
+              m = re.match(r"(\d+\.\d+)\.", v)
+              return m.group(1) if m else v
+
+          by_variant = {}
+          for ver in found:
+              by_variant.setdefault(ver.rsplit("-", 1)[1], set()).add(ver)
+
+          include = []
+          for variant, versions in by_variant.items():
+              per_series = {}
+              for ver in versions:
+                  per_series.setdefault(series(ver), []).append(ver)
+              for _, vers in per_series.items():
+                  for ver in sorted(vers, key=key, reverse=True)[:2]:
+                      include.append({
+                          "headers": "linux-headers-" + ver,
+                          "kernel": ver,
+                          "variant": variant,
+                      })
+
+          print(json.dumps(include))
+          PY
+          echo "matrix=$(cat /tmp/matrix.json)" >> "$GITHUB_OUTPUT"
+          cat /tmp/matrix.json
+
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package driver source (fallback for on-device compile)
+        run: |
+          mkdir -p out
+          zip -qr out/driver.zip driver
+          zip -qr out/email_templates.zip email_templates
+          ls -lh out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: source-zips
+          path: out/*.zip
+
+  build:
+    needs: discover
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.discover.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ca-certificates curl gnupg xz-utils device-tree-compiler build-essential
+
+      - name: Fetch kernel headers
+        shell: bash
+        run: |
+          BASE="$(echo "${{ matrix.kernel }}" | sed 's/+rpt.*//')"
+          COMMON="linux-headers-${BASE}+rpt-common-rpi"
+          KBUILD="linux-kbuild-${BASE}+rpt"
+          mkdir -p /tmp/debs /tmp/hdr
+          cd /tmp/debs
+          curl -fsSL "http://archive.raspberrypi.com/debian/raspberrypi.gpg.key" \
+            | sudo gpg --dearmor -o /etc/apt/trusted.gpg.d/raspberrypi.gpg
+          for suite in $SUITES; do
+            echo "deb http://archive.raspberrypi.com/debian $suite main"
+          done | sudo tee /etc/apt/sources.list.d/raspberrypi.list
+          sudo apt-get update
+          sudo apt-get download "${{ matrix.headers }}:arm64"
+          sudo apt-get download "${COMMON}" || true
+          sudo apt-get download "${KBUILD}:arm64" || sudo apt-get download "${KBUILD}" || true
+          sudo chown -R "$USER" /tmp/debs 2>/dev/null || true
+          for d in *.deb; do dpkg -x "$d" /tmp/hdr; done
+          test -d "/tmp/hdr/usr/src/linux-headers-${{ matrix.kernel }}"
+          sudo mkdir -p /usr/src
+          sudo ln -sfn "/tmp/hdr/usr/src/linux-headers-${{ matrix.kernel }}" \
+            "/usr/src/linux-headers-${{ matrix.kernel }}"
+          sudo ln -sfn "/tmp/hdr/usr/src/${COMMON}" "/usr/src/${COMMON}"
+          echo "headers ready"
+
+      - name: Build module
+        shell: bash
+        run: |
+          make -C /usr/src/linux-headers-${{ matrix.kernel }} \
+            M="$PWD/driver" ARCH=arm64 modules
+          cd driver
+          dtc -@ -I dts -O dtb -o sunfounder-pipower5.dtbo sunfounder-pipower5-overlay.dts
+          ls -l pipower5.ko sunfounder-pipower5.dtbo
+
+      - name: Stage artifacts
+        run: |
+          mkdir -p out
+          cp driver/pipower5.ko "out/pipower5-${{ matrix.kernel }}-arm64.ko"
+          cp driver/sunfounder-pipower5.dtbo "out/sunfounder-pipower5-${{ matrix.kernel }}-arm64.dtbo"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ko-${{ matrix.kernel }}
+          path: out/*
+
+  release:
+    needs: [source, build]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -lh dist
+          PRERELEASE=""
+          case "$TAG" in *pre*|*test*) PRERELEASE="--prerelease" ;; esac
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "$TAG" --notes "Prebuilt pipower5 kernel modules" $PRERELEASE
+          elif [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')" = "true" ]; then
+            echo "Publishing existing draft release $TAG"
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false $PRERELEASE
+          fi
+          gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
