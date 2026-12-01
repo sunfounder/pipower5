@@ -194,10 +194,13 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           ls -lh dist
+          PRERELEASE=""
+          case "$TAG" in *pre*|*test*) PRERELEASE="--prerelease" ;; esac
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            PRERELEASE=""
-            case "$TAG" in *pre*|*test*) PRERELEASE="--prerelease" ;; esac
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
               --title "$TAG" --notes "Prebuilt pipower5 kernel modules" $PRERELEASE
+          elif [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')" = "true" ]; then
+            echo "Publishing existing draft release $TAG"
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false $PRERELEASE
           fi
           gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
