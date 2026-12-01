@@ -1,3 +1,4 @@
+import os
 from enum import IntEnum, StrEnum
 from .device import check_pipower5_connected, DEVICE_PATH
 
@@ -112,6 +113,58 @@ class PiPower5:
 
     write_shutdown_percentage = lambda self, v: self._write_sysfs("shutdown_percentage", v)
     set_buzzer_volume         = lambda self, v: self._write_sysfs("buzzer_volume", v)
+
+    BAT_CAPACITY_MIN_MAH = 500
+    BAT_CAPACITY_MAX_MAH = 20000
+    MODPROBE_CONF = "/etc/modprobe.d/pipower5.conf"
+
+    def write_battery_full_capacity(self, mah, persist=True):
+        """Set the battery design capacity (mAh).
+
+        Applies immediately through sysfs and, when running as root, writes
+        /etc/modprobe.d/pipower5.conf so it survives a reboot/module reload.
+        Returns (ok, message).
+        """
+        mah = int(mah)
+        if not (self.BAT_CAPACITY_MIN_MAH <= mah <= self.BAT_CAPACITY_MAX_MAH):
+            return False, (f"{mah} mAh out of range "
+                           f"({self.BAT_CAPACITY_MIN_MAH}-{self.BAT_CAPACITY_MAX_MAH} mAh)")
+
+        try:
+            self._write_sysfs("battery_full_capacity", mah)
+        except FileNotFoundError:
+            return False, ("driver does not expose battery_full_capacity, "
+                           "please upgrade the pipower5 driver")
+        except (OSError, ValueError) as e:
+            return False, f"failed to write sysfs: {e}"
+
+        effective = self.read_battery_full_capacity()
+        if effective != mah:
+            return False, f"sysfs kept the old value ({effective} mAh)"
+
+        if not persist:
+            return True, f"{mah} mAh (runtime only)"
+
+        if os.geteuid() != 0:
+            return True, (f"{mah} mAh (runtime only - run with sudo to make it persist)")
+
+        line = f"options pipower5 capacity_mah={mah}\n"
+        try:
+            os.makedirs(os.path.dirname(self.MODPROBE_CONF), exist_ok=True)
+            existing = ""
+            if os.path.exists(self.MODPROBE_CONF):
+                with open(self.MODPROBE_CONF, "r") as f:
+                    existing = f.read()
+            kept = [l for l in existing.splitlines()
+                    if l.strip() and not l.strip().startswith("options pipower5 capacity_mah=")]
+            with open(self.MODPROBE_CONF, "w") as f:
+                if kept:
+                    f.write("\n".join(kept) + "\n")
+                f.write(line)
+        except OSError as e:
+            return True, f"{mah} mAh (runtime only - cannot write {self.MODPROBE_CONF}: {e})"
+
+        return True, f"{mah} mAh (saved to {self.MODPROBE_CONF})"
 
     BUZZ_EVENT_BIT = {
         "battery_activated":                 0x01,

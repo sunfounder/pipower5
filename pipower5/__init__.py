@@ -98,6 +98,7 @@ def main():
     parser.add_argument("-cp", "--config-path", nargs='?', default='', help="Config path")
 
     parser.add_argument('-sp', '--shutdown-percentage', nargs='?', default='', help='Set shutdown percentage, leave empty to read')
+    parser.add_argument('-bfc', '--battery-full-capacity', nargs='?', default='', help='Set battery full (design) capacity in mAh, leave empty to read')
     parser.add_argument('-iv', '--input-voltage', action='store_true', help='Read input voltage')
     parser.add_argument('-ic', '--input-current', action='store_true', help='Read input current')
     parser.add_argument('-ov', '--output-voltage', action='store_true', help='Read output voltage')
@@ -328,6 +329,18 @@ def main():
                 if pipower5.read_shutdown_percentage() == int(args.shutdown_percentage):
                     print(f"Success, shutdown battery percentage: {pipower5.read_shutdown_percentage()}%")
     
+    if args.battery_full_capacity != '':
+        if args.battery_full_capacity == None:
+            print(f"Battery full capacity: {pipower5.read_battery_full_capacity()} mAh")
+        else:
+            try:
+                capacity = int(args.battery_full_capacity)
+            except ValueError:
+                print("Failed, battery full capacity should be a number (mAh)")
+                quit()
+            ok, message = pipower5.write_battery_full_capacity(capacity)
+            print(("Success, battery full capacity: " if ok else "Failed, ") + message)
+
     if args.input_voltage:
         print(f"Input voltage: {pipower5.read_input_voltage()} mV")
     if args.input_current:
@@ -383,6 +396,7 @@ Internal:
     max charging current: {pipower5.get_max_charge_current()} mA
     default on: {'on' if pipower5.read_default_on() else 'off'}
     shutdown percentage: {pipower5.read_shutdown_percentage()} %
+    battery full capacity: {pipower5.read_battery_full_capacity()} mAh
 
 Versions:
     python:   {__version__}
