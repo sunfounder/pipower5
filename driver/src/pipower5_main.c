@@ -69,19 +69,26 @@ MODULE_PARM_DESC(shutdown_confirm,
 
 /*
  * Fix sysfs permissions for non-root users.
- * class_create() / device_create() may create directories without the
- * execute bit, preventing traversal.  Run chmod + chgrp via usermodehelper.
+ *
+ * The device directory contains "subsystem" (a symlink to /sys/class/pipower5)
+ * and "power" (a directory). A plain glob such as .../pipower5/* follows the
+ * symlink and chmods the class directory to 0664, stripping the execute bit
+ * that the previous line had just set - which is why non-root readers still got
+ * EACCES. Operate on regular files only and set the two directories last.
  */
 static void pipower5_fix_sysfs_perms(void) {
   char *argv[] = {
     "/bin/sh", "-c",
-    "chmod 755 /sys/class/pipower5 /sys/class/pipower5/pipower5 && "
-    "chgrp gpio /sys/class/pipower5/pipower5 && "
-    "chmod 664 /sys/class/pipower5/pipower5/* && "
-    "chgrp gpio /sys/class/pipower5/pipower5/*",
+    "find /sys/class/pipower5/pipower5 -maxdepth 1 -type f "
+      "-exec chmod 0664 {} + 2>/dev/null; "
+    "find /sys/class/pipower5/pipower5 -maxdepth 1 -type f "
+      "-exec chgrp gpio {} + 2>/dev/null; "
+    "chmod 0775 /sys/class/pipower5/pipower5 2>/dev/null; "
+    "chmod 0775 /sys/class/pipower5 2>/dev/null; "
+    "true",
     NULL
   };
-  char *envp[] = { NULL };
+  char *envp[] = { "HOME=/", "PATH=/sbin:/bin:/usr/sbin:/usr/bin", NULL };
   int ret;
 
   ret = call_usermodehelper(argv[0], argv, envp, UMH_WAIT_PROC);
