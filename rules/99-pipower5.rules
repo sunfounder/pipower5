@@ -26,5 +26,6 @@ ACTION=="change", SUBSYSTEM=="pipower5", \
 # cannot chmod sysfs itself (sysfs is mounted read-only in its sandbox), but it
 # can hand the job to systemd, which runs outside that sandbox.
 # ---------------------------------------------------------------------------
+# udev does not strip single quotes, so keep this a plain command (no sh -c).
 SUBSYSTEM=="pipower5", ACTION=="add|change", \
-  RUN+="/usr/bin/systemd-run --no-block --collect /bin/sh -c 'chmod 0775 /sys/class/pipower5; chmod 0775 /sys/class/pipower5/pipower5; chmod 0664 /sys/class/pipower5/pipower5/* 2>/dev/null; true'"
+  RUN+="/usr/bin/systemd-run --no-block --collect /bin/chmod 0775 /sys/class/pipower5"
