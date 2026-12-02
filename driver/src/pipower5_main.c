@@ -79,10 +79,11 @@ MODULE_PARM_DESC(shutdown_confirm,
 static void pipower5_fix_sysfs_perms(void) {
   char *argv[] = {
     "/bin/sh", "-c",
-    "find /sys/class/pipower5/pipower5 -maxdepth 1 -type f "
-      "-exec chmod 0664 {} + 2>/dev/null; "
-    "find /sys/class/pipower5/pipower5 -maxdepth 1 -type f "
-      "-exec chgrp gpio {} + 2>/dev/null; "
+    /* Group only: read-only attributes stay 0444 (world readable) and the
+     * writable ones are already 0664 but owned by root, so membership in gpio
+     * is what non-root writers need. The directory modes go last because the
+     * glob reaches "subsystem", a symlink back to /sys/class/pipower5. */
+    "chgrp gpio /sys/class/pipower5/pipower5/* 2>/dev/null; "
     "chmod 0775 /sys/class/pipower5/pipower5 2>/dev/null; "
     "chmod 0775 /sys/class/pipower5 2>/dev/null; "
     "true",
