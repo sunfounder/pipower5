@@ -1,5 +1,104 @@
 from .version import __version__
 
+class _Skip_checks(Exception):
+    pass
+
+
+def _firmware_cli(argv):
+    """pipower5 firmware version|list|update [version] [--file path]"""
+    import argparse as _argparse
+    import os
+
+    parser = _argparse.ArgumentParser(prog="pipower5 firmware")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("version", help="read the MCU firmware version over I2C")
+    sub.add_parser("list", help="list firmware releases")
+    upd = sub.add_parser("update", help="download and flash firmware")
+    upd.add_argument("version", nargs="?", default="", help="release version, default latest")
+    upd.add_argument("--file", default="", help="flash a local .bin instead of downloading")
+    upd.add_argument("--force", action="store_true", help="allow updating on battery if the pack is above 30%%")
+    args = parser.parse_args(argv)
+
+    from . import firmware as fw
+    from .iap import app_version, boot_version, flash_file
+
+    if args.cmd == "version":
+        _i2c_release()
+        try:
+            print("app firmware: %s" % app_version())
+            print("bootloader:   %s" % boot_version())
+        finally:
+            _i2c_reload()
+        return
+
+    if args.cmd == "list":
+        versions = fw.list_versions()
+        if not versions:
+            print("no firmware releases")
+        for ver, tag, _assets in versions:
+            print("%-12s %s" % (ver, tag))
+        return
+
+    if args.file:
+        path, ver = args.file, "(local file)"
+        if not os.path.exists(path):
+            raise SystemExit("file not found: %s" % path)
+    else:
+        print("downloading firmware %s ..." % (args.version or "latest"))
+        path, ver = fw.download(args.version or None)
+        print("downloaded %s (%s)" % (path, ver))
+
+    try:
+        from .pipower5 import PiPower5
+        if getattr(args, "force", False):
+            raise _Skip_checks()
+        board = PiPower5()
+        if not board.read_is_input_plugged_in():
+            pct = board.read_battery_percentage()
+            if not getattr(args, "force", False):
+                raise SystemExit(
+                    "refusing to update on battery power: connect USB-C first "
+                    "(or pass --force when the pack is above 30%%)")
+            if pct is not None and pct < 30:
+                raise SystemExit("battery is %s%%, too low to update safely" % pct)
+            print("warning: updating on battery (%s%%), do not unplug" % pct)
+    except SystemExit:
+        raise
+    except _Skip_checks:
+        print("warning: --force, skipping power/battery checks")
+    except Exception:
+        pass  # cannot read the board now; the IAP step will report the real error
+
+    service = _firmware_service("stop")
+    _i2c_release()
+    try:
+        flash_file(path, log=print)
+    finally:
+        _i2c_reload()
+        if service:
+            _firmware_service("start")
+
+
+def _firmware_service(action):
+    import subprocess
+    for name in ("pipower5.service", "pironman5.service"):
+        if subprocess.call(["systemctl", "is-active", "--quiet", name]) == 0:
+            subprocess.call(["systemctl", action, name])
+            return name
+    return None
+
+
+def _i2c_release():
+    """The kernel driver owns 0x5C, so I2C IAP needs it unloaded."""
+    import subprocess
+    subprocess.call(["modprobe", "-r", "pipower5"])
+
+
+def _i2c_reload():
+    import subprocess
+    subprocess.call(["modprobe", "pipower5"])
+
+
 def update_config_file(config, config_path):
     import json
     current = None
@@ -14,6 +113,10 @@ def update_config_file(config, config_path):
         json.dump(current, f, indent=4)
 
 def main():
+    import sys as _sys
+    if len(_sys.argv) > 2 and _sys.argv[1] == "firmware":
+        return _firmware_cli(_sys.argv[2:])
+
     import time
     import argparse
 
