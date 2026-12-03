@@ -1,12 +1,17 @@
 import sys
 from .version import __version__
 
-def _check_update_conditions():
+def _check_update_conditions(allow_boot=False):
     """USB-C input and DEFAULT_ON must both hold, otherwise the reset cuts power."""
     from .iap import boot_mode_ready
     if boot_mode_ready():
-        print("board is in boot mode, skipping the input/DEFAULT_ON checks")
-        return
+        if allow_boot:
+            print("board is in boot mode: USB-C and DEFAULT_ON cannot be read here")
+            return
+        raise SystemExit(
+            "board is in boot mode, so USB-C and DEFAULT_ON cannot be read. "
+            "Power-cycle the board without BOOT1 to boot the app, then run the "
+            "update again. (Use 'firmware recover' for emergency flashing.)")
     from .pipower5 import PiPower5
     board = PiPower5()
     try:
@@ -99,7 +104,7 @@ def _firmware_cli(argv):
             answer = input("Continue? [y/N] ").strip().lower()
             if answer not in ("y", "yes"):
                 raise SystemExit("aborted")
-        _check_update_conditions()
+        _check_update_conditions(allow_boot=True)
         service = _firmware_service("stop")
         _i2c_release()
         try:
@@ -258,15 +263,20 @@ def _firmware_service(action):
     return None
 
 
+def _modprobe(args):
+    import shutil
+    import subprocess
+    exe = shutil.which("modprobe") or "/sbin/modprobe"
+    return subprocess.call([exe] + args)
+
+
 def _i2c_release():
     """The kernel driver owns 0x5C, so I2C IAP needs it unloaded."""
-    import subprocess
-    subprocess.call(["modprobe", "-r", "pipower5"])
+    _modprobe(["-r", "pipower5"])
 
 
 def _i2c_reload():
-    import subprocess
-    subprocess.call(["modprobe", "pipower5"])
+    _modprobe(["pipower5"])
 
 
 def update_config_file(config, config_path):
