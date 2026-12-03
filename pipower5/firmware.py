@@ -26,7 +26,10 @@ def list_versions():
         if not tag.startswith(TAG_PREFIX):
             continue
         ver = tag[len(TAG_PREFIX):]
-        date = (rel.get("published_at") or rel.get("created_at") or "")[:10]
+        body = rel.get("body") or ""
+        import re as _re
+        m = _re.search(r"Built:\s*(\d{4}-\d{2}-\d{2})", body)
+        date = m.group(1) if m else (rel.get("published_at") or rel.get("created_at") or "")[:10]
         out.append((ver, tag, rel.get("assets", []), date))
     return out
 
