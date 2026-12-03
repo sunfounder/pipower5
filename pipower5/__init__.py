@@ -243,8 +243,8 @@ def update_config_file(config, config_path):
 
 def main():
     import sys as _sys
-    if len(_sys.argv) > 2 and _sys.argv[1] == "firmware":
-        return _firmware_cli(_sys.argv[2:])
+    if len(_sys.argv) >= 2 and _sys.argv[1] == "firmware":
+        return _firmware_cli(_sys.argv[2:] or ["-h"])
 
     import time
     import argparse
@@ -318,7 +318,7 @@ def main():
 
     parser = argparse.ArgumentParser(prog='pipower5', description='PiPower 5')
     parser.add_argument("command",
-                        choices=["doctor", "uninstall", "info", "status", "send-email"],
+                        choices=["doctor", "uninstall", "info", "status", "send-email", "firmware"],
                         nargs="?",
                         help="Command")
     parser.add_argument("--fix", action="store_true", help="Attempt auto-repair (with doctor)")
