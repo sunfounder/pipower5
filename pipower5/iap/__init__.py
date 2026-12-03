@@ -103,6 +103,12 @@ def flash_file(path, log=print, progress_every=None):
         raise RuntimeError("verify failed")
 
     iap.boot_reset_device()
-    time.sleep(2)
-    log("board firmware (after): %s" % iap.get_app_verion())
+    # Wait for the MCU to come back, some resets take a couple of seconds.
+    version = None
+    for _ in range(10):
+        time.sleep(1)
+        version = iap.get_app_verion()
+        if version:
+            break
+    log("board firmware (after): %s" % version)
     return True

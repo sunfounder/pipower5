@@ -14,6 +14,7 @@ def _firmware_cli(argv):
     upd.add_argument("--version", dest="version_flag", default="",
                      help="release version, default latest (same as the positional)")
     upd.add_argument("--file", default="", help="flash a local .bin instead of downloading")
+
     args = parser.parse_args(argv)
 
     from . import firmware as fw
@@ -56,6 +57,12 @@ def _firmware_cli(argv):
         raise
     except Exception:
         pass  # board unreadable now; the IAP step will report the real error
+
+    print("")
+    print("Firmware update will:")
+    print("  - stop pipower5.service (the dashboard and monitoring pause)")
+    print("  - reset the MCU, then restart the service")
+    print("Keep the USB-C input connected during the whole update.")
 
     service = _firmware_service("stop")
     _i2c_release()
