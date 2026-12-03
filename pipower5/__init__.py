@@ -166,6 +166,11 @@ def _firmware_cli(argv):
         except Exception:
             pass
 
+    from .iap import boot_mode_ready
+    in_boot = boot_mode_ready()
+    if in_boot:
+        current = "unknown (board is in boot mode)"
+
     print("")
     print("Current firmware : %s" % current)
     print("Target firmware  : %s%s" % (target, " (%d bytes)" % size if size else ""))
@@ -213,15 +218,22 @@ def _firmware_cli(argv):
         sys.stdout.flush()
 
     from .iap import boot_mode_ready
+    enabled = [n for n in ("pipower5.service", "pironman5.service")
+               if _service_enabled(n)]
     service = _firmware_service("stop")
     _i2c_release()
     ok = False
     try:
         for attempt in range(2):
             try:
-                flash_file(path, log=_log_clear, progress=bar("install"))
+                version = flash_file(path, log=_log_clear, progress=bar("install"))
                 sys.stdout.write("\n")
                 sys.stdout.flush()
+                if version:
+                    print("firmware updated: %s -> %s" % (current, version))
+                else:
+                    print("firmware written, but the new version was not read back; "
+                          "run 'sudo pipower5 firmware version' in a few seconds")
                 ok = True
                 break
             except Exception as e:
@@ -240,6 +252,9 @@ def _firmware_cli(argv):
         _i2c_reload()
         if service:
             _firmware_service("start")
+        elif enabled:
+            for name in enabled:
+                _firmware_service("start")
 
     if not ok:
         print("")
@@ -250,6 +265,11 @@ def _firmware_cli(argv):
             print("  1. pull BOOT1 (PA9) low and power-cycle the board")
             print("  2. run on the Pi: sudo pipower5 firmware factory")
         raise SystemExit(1)
+
+
+def _service_enabled(name):
+    import subprocess
+    return subprocess.call(["systemctl", "is-enabled", "--quiet", name]) == 0
 
 
 def _firmware_service(action):

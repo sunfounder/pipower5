@@ -146,18 +146,12 @@ def flash_file(path, log=print, progress=None, erase_progress=None):
         raise RuntimeError("verify failed")
 
     iap.boot_reset_device()
-    # Wait until the reset has taken effect. Some boards answer with the old
-    # version for a second or two, so comparing with "before" avoids reporting
-    # a successful update as the old version.
+    # Wait until the reset has taken effect and the new app answers. A reset
+    # from boot mode can take several seconds, so poll for up to 30 s.
     version = None
-    for _ in range(20):
-        time.sleep(0.5)
+    for _ in range(30):
+        time.sleep(1)
         version = iap.get_app_verion()
-        if version and (before is None or version != before):
+        if version and version != "0.0.0" and (before is None or version != before):
             break
-    if version == before:
-        log("firmware update: reset not observed yet, re-check with "
-            "'pipower5 firmware version'")
-    else:
-        log("firmware updated: %s -> %s" % (before, version))
-    return True
+    return version
