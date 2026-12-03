@@ -140,8 +140,7 @@ def firmware_cli(argv):
             raise SystemExit(1)
         finally:
             _i2c_reload()
-            if service:
-                _firmware_service("start")
+            _start_service(service)
         return
 
     if args.cmd == "recover":
@@ -159,8 +158,7 @@ def firmware_cli(argv):
             flash_file(args.file, log=_log_clear, progress=None)
         finally:
             _i2c_reload()
-            if service:
-                _firmware_service("start")
+            _start_service(service)
         return
 
     version = args.version_flag or args.version
@@ -283,10 +281,10 @@ def firmware_cli(argv):
     finally:
         _i2c_reload()
         if service:
-            _firmware_service("start")
-        elif enabled:
+            _start_service(service)
+        else:
             for name in enabled:
-                _firmware_service("start")
+                _start_service(name)
 
     if not ok:
         print("")
@@ -305,6 +303,7 @@ def _service_enabled(name):
 
 
 def _firmware_service(action):
+    """Stop the one service that is running; returns its name (or None)."""
     import subprocess
     for name in ("pipower5.service", "pironman5.service"):
         if subprocess.call(["systemctl", "is-active", "--quiet", name]) == 0:
@@ -313,6 +312,16 @@ def _firmware_service(action):
                 print("warning: could not %s %s (rc=%d)" % (action, name, rc))
             return name
     return None
+
+
+def _start_service(name):
+    """Start a service by name whether or not it is active right now."""
+    import subprocess
+    if not name:
+        return
+    rc = subprocess.call(["systemctl", "start", name])
+    if rc != 0:
+        print("warning: could not start %s (rc=%d)" % (name, rc))
 
 
 def _modprobe(args):
