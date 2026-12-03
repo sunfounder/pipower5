@@ -65,6 +65,15 @@ def restore_factory(log=print):
     return True
 
 
+def reset_board(log=print):
+    """Reset the MCU through the app command (fast power-hold test)."""
+    iap = _iap()
+    log("board firmware (before reset): %s" % iap.get_app_verion())
+    if not iap.app_reset_device():
+        raise RuntimeError("reset command was rejected (0x5C did not answer)")
+    return True
+
+
 def boot_mode_ready():
     """True when the bootloader answers on 0x5D (recovery is possible)."""
     try:
@@ -84,7 +93,7 @@ def boot_version():
     return Iap(GLOBALS).get_boot_verion()
 
 
-def flash_file(path, log=print, progress=None):
+def flash_file(path, log=print, progress=None, erase_progress=None):
     """Erase + write + verify the New APP partition, then reset the device."""
     from .iap import IAP_OK, IAP_DATA_LEN
 
@@ -104,7 +113,6 @@ def flash_file(path, log=print, progress=None):
 
     iap = _iap()
     before = iap.get_app_verion()
-    log("board firmware (before): %s" % before)
 
     # The board may already sit in upgrade mode after an interrupted run; only
     # ask the app to jump when the bootloader does not answer on 0x5D.
@@ -118,8 +126,7 @@ def flash_file(path, log=print, progress=None):
     if not boot_ready:
         raise RuntimeError("could not enter IAP boot mode (0x5D did not answer)")
 
-    log("erasing %d bytes" % len(data))
-    if not iap.earse_flash(len(data)):
+    if not iap.earse_flash(len(data), progress=erase_progress):
         raise RuntimeError("erase failed")
 
     total = len(data)
@@ -131,7 +138,6 @@ def flash_file(path, log=print, progress=None):
         if progress:
             progress(offset + len(chunk), total)
 
-    log("verifying")
     if not iap.verify_data(data):
         raise RuntimeError("verify failed")
 
@@ -146,8 +152,8 @@ def flash_file(path, log=print, progress=None):
         if version and (before is None or version != before):
             break
     if version == before:
-        log("board firmware (after): %s (reset not observed yet, re-check with "
-            "'pipower5 firmware version')" % version)
+        log("firmware update: reset not observed yet, re-check with "
+            "'pipower5 firmware version'")
     else:
-        log("board firmware (after): %s" % version)
+        log("firmware updated: %s -> %s" % (before, version))
     return True

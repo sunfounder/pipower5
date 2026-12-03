@@ -191,51 +191,40 @@ class Iap:
             return False
         
 
-    def earse_flash(self, file_size):
-        # | start | cmd | checksum | len | addr             | page_num     | end |
-        # | ----- | --- | -------- | --- | ---------------- | ------------- | --- |
-        # | 0     | 1   | 2        | 3   | 4~7 （u32, Big） | 8~9(u16, Big) | 10  |
-        check_sum = 0
-        _len = 6 
-    
+    def earse_flash(self, file_size, batch_pages=None, progress=None):
+        # The bootloader erases from NEW_APP_START and ignores the address field,
+        # so the whole partition is erased with one command.
         if file_size % PAGE_SIZE != 0:
             page_num = file_size // PAGE_SIZE + 1
         else:
             page_num = file_size // PAGE_SIZE
-        page_num = page_num.to_bytes(2, 'big')
-        page_num = list(page_num)
 
-        addr = self.globals["NEW_APP_START"]
-        addr = addr.to_bytes(4, 'big')
-        addr = list(addr)
-
-        for x in addr:
+        check_sum = 0
+        _len = 6
+        addr_bytes = list(self.globals["NEW_APP_START"].to_bytes(4, 'big'))
+        page_bytes = list(page_num.to_bytes(2, 'big'))
+        for x in addr_bytes:
             check_sum ^= x
-        for x in page_num:
+        for x in page_bytes:
             check_sum ^= x
 
-        _send_data = [IAP_CMD_START, IAP_CMD_EARSE, check_sum, _len] + addr + page_num + [IAP_CMD_END]
-
+        send = [IAP_CMD_START, IAP_CMD_EARSE, check_sum, _len] + addr_bytes + page_bytes + [IAP_CMD_END]
         for _ in range(IAP_RETRY_TIMES):
-            self.boot_i2c._write_block_data(_send_data[0], _send_data[1:])
-            _st = time.time()
+            self.boot_i2c._write_block_data(send[0], send[1:])
+            st = time.time()
             status = IAP_NACK_ERR
-            while time.time() - _st < 5:
+            while time.time() - st < 5:
                 try:
                     status = self.boot_i2c._read_byte()
                     break
-                except TimeoutError:
-                    pass
-                except OSError:
+                except (TimeoutError, OSError):
                     pass
                 time.sleep(0.01)
-            
-            # print(f"\nearse status: {status:#02x}")
-            # print(f"page_num: {page_num}")
             if status == IAP_OK:
+                if progress:
+                    progress(1, 1)
                 return True
-        else:
-            return False
+        return False
 
     def burn_data(self, ui_obj, data, data_offset):
         # | start | cmd | checksum | len  | data_offset    | data | end |
