@@ -128,9 +128,14 @@ jobs:
 
       - name: Install build tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            ca-certificates curl gnupg xz-utils device-tree-compiler build-essential
+          # ports.ubuntu.com is frequently mid-sync; retry instead of failing the job
+          for i in 1 2 3; do
+            sudo apt-get -o Acquire::Retries=5 update && break || sleep 10
+          done
+          for i in 1 2 3; do
+            sudo apt-get install -y --no-install-recommends \
+              ca-certificates curl gnupg xz-utils device-tree-compiler build-essential && break || sleep 10
+          done
 
       - name: Fetch kernel headers
         shell: bash
@@ -145,7 +150,9 @@ jobs:
           for suite in $SUITES; do
             echo "deb http://archive.raspberrypi.com/debian $suite main"
           done | sudo tee /etc/apt/sources.list.d/raspberrypi.list
-          sudo apt-get update
+          for i in 1 2 3; do
+            sudo apt-get -o Acquire::Retries=5 update && break || sleep 10
+          done
           sudo apt-get download "${{ matrix.headers }}:arm64"
           sudo apt-get download "${COMMON}" || true
           sudo apt-get download "${KBUILD}:arm64" || sudo apt-get download "${KBUILD}" || true

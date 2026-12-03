@@ -20,12 +20,12 @@ ACTION=="change", SUBSYSTEM=="pipower5", \
   RUN+="/usr/bin/logger -t pipower5 'PiPower5 event: $env{PIPOWER5_EVENT}'"
 
 # ---------------------------------------------------------------------------
-# Allow the pironman5 group to read the pipower5 sysfs attributes without sudo.
-# The driver creates /sys/class/pipower5/pipower5/* with root-only modes, so a
-# normal user (e.g. the one running the CLI or a production-test script) hits
-# PermissionError on charge_current_max etc. Grant group read on every add
-# event; the group is created and the user added to it by the pironman5
-# installer.
+# Sysfs permissions.
+# /sys/class/pipower5 is created without the execute bit for group/other, so a
+# non-root process cannot traverse into the device directory. A udev worker
+# cannot chmod sysfs itself (sysfs is mounted read-only in its sandbox), but it
+# can hand the job to systemd, which runs outside that sandbox.
 # ---------------------------------------------------------------------------
-SUBSYSTEM=="pipower5", ACTION=="add", \
-  RUN+="/bin/sh -c 'chmod g+x /sys/class/pipower5 2>/dev/null; chmod -R g+rw /sys/class/pipower5/pipower5 2>/dev/null'"
+# udev does not strip single quotes, so keep this a plain command (no sh -c).
+SUBSYSTEM=="pipower5", ACTION=="add|change", \
+  RUN+="/usr/bin/systemd-run --no-block --collect /bin/chmod 0775 /sys/class/pipower5"

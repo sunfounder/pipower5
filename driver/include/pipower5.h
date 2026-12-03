@@ -79,7 +79,7 @@
 #define PIPOWER5_BATTERY_PCT_MAX_JUMP 20            /* % per poll */
 
 /* Driver version */
-#define PIPOWER5_DRIVER_VERSION "2.1.5"
+#define PIPOWER5_DRIVER_VERSION "2.1.6"
 
 /* Device ID values */
 #define PIPOWER5_DEVICE_ID 0x50 /* Example device ID */

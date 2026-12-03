@@ -1,4 +1,19 @@
+import os
+
 from .version import __version__
+
+def _pm_config_path():
+    """Config file of the host app (pipower5 in a standalone install, pironman5
+    when PiPower 5 runs as a plugin of a Pironman 5 chassis)."""
+    home = os.environ.get('SF_APP_HOME')
+    if home:
+        return os.path.join(home, 'config.json')
+    for h in ('/opt/pipower5', '/opt/pironman5'):
+        candidate = os.path.join(h, 'config.json')
+        if os.path.exists(candidate):
+            return candidate
+    return '/opt/pironman5/config.json'
+
 
 def update_config_file(config, config_path):
     import json
@@ -184,7 +199,7 @@ def main():
         
 
     # Merge pironman5 config if running under pironman5
-    pironman5_config = "/opt/pironman5/config.json"
+    pironman5_config = _pm_config_path()
     if os.path.exists(pironman5_config):
         try:
             with open(pironman5_config, 'r') as f:
@@ -242,7 +257,7 @@ def main():
         event = extra[0]
 
         # Load config: merge pironman5 + pipower5 CLI (pironman5 takes priority for non-empty values)
-        pironman5_config = "/opt/pironman5/config.json"
+        pironman5_config = _pm_config_path()
         if os.path.exists(pironman5_config):
             with open(pironman5_config, 'r') as f:
                 cfg = json.load(f).get('system', {})
@@ -513,7 +528,7 @@ Versions:
     # ── Also sync to pironman5 config if running under pironman5 ──────
     def _sync_to_pironman5_config(patches):
         """If pironman5 config exists, apply the same patches to it."""
-        pironman5_config = "/opt/pironman5/config.json"
+        pironman5_config = _pm_config_path()
         if not os.path.exists(pironman5_config):
             return
         try:
