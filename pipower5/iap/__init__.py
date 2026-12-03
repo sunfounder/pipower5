@@ -52,7 +52,7 @@ def boot_version():
     return Iap(GLOBALS).get_boot_verion()
 
 
-def flash_file(path, log=print, progress_every=None):
+def flash_file(path, log=print, progress=None):
     """Erase + write + verify the New APP partition, then reset the device."""
     from .iap import IAP_OK, IAP_DATA_LEN
 
@@ -95,8 +95,8 @@ def flash_file(path, log=print, progress_every=None):
         status = iap.burn_data(_ConsoleUI(), chunk, offset)
         if status != IAP_OK:
             raise RuntimeError("write failed at offset %d (status 0x%02X)" % (offset, status))
-        if progress_every and offset % progress_every == 0:
-            log("  %d/%d" % (offset, total))
+        if progress:
+            progress(offset + len(chunk), total)
 
     log("verifying")
     if not iap.verify_data(data):

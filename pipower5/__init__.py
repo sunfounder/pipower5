@@ -1,3 +1,4 @@
+import sys
 from .version import __version__
 
 def _firmware_cli(argv):
@@ -14,6 +15,7 @@ def _firmware_cli(argv):
     upd.add_argument("--version", dest="version_flag", default="",
                      help="release version, default latest (same as the positional)")
     upd.add_argument("--file", default="", help="flash a local .bin instead of downloading")
+    upd.add_argument("-y", "--yes", action="store_true", help="skip the confirmation")
 
     args = parser.parse_args(argv)
 
@@ -38,17 +40,71 @@ def _firmware_cli(argv):
         return
 
     version = args.version_flag or args.version
+
+    from .pipower5 import PiPower5
+    current = "unknown"
+    try:
+        current = PiPower5._read_sysfs("firmware_version")
+    except Exception:
+        pass
+
     if args.file:
-        path, ver = args.file, "(local file)"
-        if not os.path.exists(path):
-            raise SystemExit("file not found: %s" % path)
+        if not os.path.exists(args.file):
+            raise SystemExit("file not found: %s" % args.file)
+        path, target, size = args.file, "(local file)", os.path.getsize(args.file)
     else:
-        print("downloading firmware %s ..." % (version or "latest"))
-        path, ver = fw.download(version or None)
-        print("downloaded %s (%s)" % (path, ver))
+        target = version or "latest"
+        size = 0
+        try:
+            for ver, _tag, assets in fw.list_versions():
+                if not version or ver == version:
+                    asset = fw._pick_asset(assets)
+                    if asset:
+                        target = ver
+                        size = int(asset.get("size") or 0)
+                    break
+            if target == "latest":
+                target = fw.latest_version()
+        except Exception:
+            pass
+
+    print("")
+    print("Current firmware : %s" % current)
+    print("Target firmware  : %s%s" % (target, " (%d bytes)" % size if size else ""))
+    print("")
+    print("This will:")
+    print("  1. %s" % ("use the local firmware file" if args.file else "download the firmware"))
+    print("  2. stop pipower5.service (dashboard and monitoring pause)")
+    print("  3. erase/write the New APP partition over I2C, then verify (about 30 s)")
+    print("  4. reset the MCU and restart the service")
+    print("Keep the USB-C input connected during the whole update.")
+    if not args.yes:
+        answer = input("Continue? [y/N] ").strip().lower()
+        if answer not in ("y", "yes"):
+            raise SystemExit("aborted")
+
+    def bar(label):
+        last = {"pct": -1}
+        def cb(done, total):
+            if total <= 0:
+                return
+            pct = int(done * 100 / total)
+            if pct == last["pct"]:
+                return
+            last["pct"] = pct
+            filled = int(pct / 4)
+            sys.stdout.write("\r  %-10s [%s%s] %3d%%" % (
+                label, "#" * filled, "-" * (25 - filled), pct))
+            sys.stdout.flush()
+        return cb
+
+    if not args.file:
+        print("")
+        path, target = fw.download(version or None, progress=bar("download"))
+        sys.stdout.write("\n")
+        sys.stdout.flush()
 
     try:
-        from .pipower5 import PiPower5
         if not PiPower5().read_is_input_plugged_in():
             raise SystemExit(
                 "firmware update needs USB-C input connected: the MCU reset "
@@ -56,18 +112,15 @@ def _firmware_cli(argv):
     except SystemExit:
         raise
     except Exception:
-        pass  # board unreadable now; the IAP step will report the real error
-
-    print("")
-    print("Firmware update will:")
-    print("  - stop pipower5.service (the dashboard and monitoring pause)")
-    print("  - reset the MCU, then restart the service")
-    print("Keep the USB-C input connected during the whole update.")
+        pass
 
     service = _firmware_service("stop")
     _i2c_release()
     try:
-        flash_file(path, log=print)
+        sys.stdout.write("  %-10s [%s] %3d%%\n" % ("install", "-" * 25, 0))
+        flash_file(path, log=print, progress=bar("install"))
+        sys.stdout.write("\n")
+        sys.stdout.flush()
     finally:
         _i2c_reload()
         if service:

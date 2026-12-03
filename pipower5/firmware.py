@@ -45,7 +45,7 @@ def _pick_asset(assets):
     return None
 
 
-def download(version=None, dest_dir=None):
+def download(version=None, dest_dir=None, progress=None):
     """Download a firmware bin; returns (path, version). Verifies sha256."""
     versions = list_versions()
     if not versions:
@@ -65,9 +65,22 @@ def download(version=None, dest_dir=None):
 
     dest_dir = dest_dir or tempfile.mkdtemp(prefix="pipower5-fw-")
     path = os.path.join(dest_dir, asset["name"])
-    blob = _request(asset["browser_download_url"])
-    with open(path, "wb") as f:
-        f.write(blob)
+    total = int(asset.get("size") or 0)
+    req = urllib.request.Request(asset["browser_download_url"],
+                                 headers={"User-Agent": "pipower5-cli"})
+    blob = bytearray()
+    with urllib.request.urlopen(req, timeout=60) as r, open(path, "wb") as f:
+        while True:
+            chunk = r.read(8192)
+            if not chunk:
+                break
+            f.write(chunk)
+            blob.extend(chunk)
+            if progress:
+                progress(len(blob), total)
+    blob = bytes(blob)
+    if total == 0:
+        total = len(blob)
 
     # GitHub exposes a digest for newer releases; fall back to a .sha256 asset.
     digest = asset.get("digest") or ""
