@@ -1,9 +1,5 @@
 from .version import __version__
 
-class _Skip_checks(Exception):
-    pass
-
-
 def _firmware_cli(argv):
     """pipower5 firmware version|list|update [version] [--file path]"""
     import argparse as _argparse
@@ -15,8 +11,9 @@ def _firmware_cli(argv):
     sub.add_parser("list", help="list firmware releases")
     upd = sub.add_parser("update", help="download and flash firmware")
     upd.add_argument("version", nargs="?", default="", help="release version, default latest")
+    upd.add_argument("--version", dest="version_flag", default="",
+                     help="release version, default latest (same as the positional)")
     upd.add_argument("--file", default="", help="flash a local .bin instead of downloading")
-    upd.add_argument("--force", action="store_true", help="allow updating on battery if the pack is above 30%%")
     args = parser.parse_args(argv)
 
     from . import firmware as fw
@@ -39,35 +36,26 @@ def _firmware_cli(argv):
             print("%-12s %s" % (ver, tag))
         return
 
+    version = args.version_flag or args.version
     if args.file:
         path, ver = args.file, "(local file)"
         if not os.path.exists(path):
             raise SystemExit("file not found: %s" % path)
     else:
-        print("downloading firmware %s ..." % (args.version or "latest"))
-        path, ver = fw.download(args.version or None)
+        print("downloading firmware %s ..." % (version or "latest"))
+        path, ver = fw.download(version or None)
         print("downloaded %s (%s)" % (path, ver))
 
     try:
         from .pipower5 import PiPower5
-        if getattr(args, "force", False):
-            raise _Skip_checks()
-        board = PiPower5()
-        if not board.read_is_input_plugged_in():
-            pct = board.read_battery_percentage()
-            if not getattr(args, "force", False):
-                raise SystemExit(
-                    "refusing to update on battery power: connect USB-C first "
-                    "(or pass --force when the pack is above 30%%)")
-            if pct is not None and pct < 30:
-                raise SystemExit("battery is %s%%, too low to update safely" % pct)
-            print("warning: updating on battery (%s%%), do not unplug" % pct)
+        if not PiPower5().read_is_input_plugged_in():
+            raise SystemExit(
+                "firmware update needs USB-C input connected: the MCU reset "
+                "briefly drops the output, so the Pi would power off mid-update")
     except SystemExit:
         raise
-    except _Skip_checks:
-        print("warning: --force, skipping power/battery checks")
     except Exception:
-        pass  # cannot read the board now; the IAP step will report the real error
+        pass  # board unreadable now; the IAP step will report the real error
 
     service = _firmware_service("stop")
     _i2c_release()
