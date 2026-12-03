@@ -55,11 +55,15 @@ def restore_factory(log=print):
     log("board firmware (before): %s" % iap.get_app_verion())
     if not iap.restore_factory_firmware():
         raise RuntimeError("restore factory command was rejected")
-    for _ in range(10):
+    # RST_FACTORY only records the boot mode; the MCU still has to be reset,
+    # otherwise the board stays in the bootloader.
+    time.sleep(0.2)
+    iap.boot_reset_device()
+    for _ in range(12):
         time.sleep(1)
         ver = iap.get_app_verion()
-        if ver:
-            log("board firmware (after): %s" % ver)
+        if ver and ver != "0.0.0":
+            log("board firmware (after): %s (factory APP)" % ver)
             return True
     log("board firmware (after): no answer yet")
     return True
