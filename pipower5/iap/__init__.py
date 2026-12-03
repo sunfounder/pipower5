@@ -103,7 +103,8 @@ def flash_file(path, log=print, progress=None):
         data.append(0xFF)
 
     iap = _iap()
-    log("board firmware (before): %s" % iap.get_app_verion())
+    before = iap.get_app_verion()
+    log("board firmware (before): %s" % before)
 
     # The board may already sit in upgrade mode after an interrupted run; only
     # ask the app to jump when the bootloader does not answer on 0x5D.
@@ -135,12 +136,18 @@ def flash_file(path, log=print, progress=None):
         raise RuntimeError("verify failed")
 
     iap.boot_reset_device()
-    # Wait for the MCU to come back, some resets take a couple of seconds.
+    # Wait until the reset has taken effect. Some boards answer with the old
+    # version for a second or two, so comparing with "before" avoids reporting
+    # a successful update as the old version.
     version = None
-    for _ in range(10):
-        time.sleep(1)
+    for _ in range(20):
+        time.sleep(0.5)
         version = iap.get_app_verion()
-        if version:
+        if version and (before is None or version != before):
             break
-    log("board firmware (after): %s" % version)
+    if version == before:
+        log("board firmware (after): %s (reset not observed yet, re-check with "
+            "'pipower5 firmware version')" % version)
+    else:
+        log("board firmware (after): %s" % version)
     return True

@@ -1,6 +1,13 @@
 import sys
 from .version import __version__
 
+def _log_clear(msg):
+    """Clear an in-place progress bar before printing a normal line."""
+    sys.stdout.write("\r" + " " * 64 + "\r")
+    print(msg)
+    sys.stdout.flush()
+
+
 def _firmware_cli(argv):
     """pipower5 firmware version|list|update [version] [--file path]"""
     import argparse as _argparse
@@ -24,6 +31,9 @@ def _firmware_cli(argv):
     fac.add_argument("-y", "--yes", action="store_true", help="skip the confirmation")
 
     args = parser.parse_args(argv)
+
+    if args.cmd in ("version", "update", "recover", "factory") and os.geteuid() != 0:
+        raise SystemExit("'pipower5 firmware %s' needs root: run it with sudo" % args.cmd)
 
     from . import firmware as fw
     from .iap import app_version, boot_version, flash_file
@@ -78,7 +88,7 @@ def _firmware_cli(argv):
         service = _firmware_service("stop")
         _i2c_release()
         try:
-            flash_file(args.file, log=print, progress=None)
+            flash_file(args.file, log=_log_clear, progress=None)
         finally:
             _i2c_reload()
             if service:
@@ -175,7 +185,7 @@ def _firmware_cli(argv):
         for attempt in range(2):
             try:
                 sys.stdout.write("  %-10s [%s] %3d%%\n" % ("install", "-" * 25, 0))
-                flash_file(path, log=print, progress=bar("install"))
+                flash_file(path, log=_log_clear, progress=bar("install"))
                 sys.stdout.write("\n")
                 sys.stdout.flush()
                 ok = True

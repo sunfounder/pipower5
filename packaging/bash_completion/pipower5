@@ -1,0 +1,35 @@
+# bash completion for pipower5
+_pipower5() {
+    local cur prev words cword
+    COMPREPLY=()
+    cur="${COMP_WORDS[COMP_CWORD]}"
+    prev="${COMP_WORDS[COMP_CWORD-1]}"
+
+    if [ "$COMP_CWORD" -eq 1 ]; then
+        COMPREPLY=( $(compgen -W "doctor uninstall info status send-email firmware" -- "$cur") )
+        return 0
+    fi
+
+    if [ "${COMP_WORDS[1]}" = "firmware" ]; then
+        if [ "$COMP_CWORD" -eq 2 ]; then
+            COMPREPLY=( $(compgen -W "version list update recover factory" -- "$cur") )
+            return 0
+        fi
+        case "${COMP_WORDS[2]}" in
+            update|recover|factory)
+                if [ "$prev" = "--file" ]; then
+                    COMPREPLY=( $(compgen -f -- "$cur") )
+                else
+                    COMPREPLY=( $(compgen -W "--version --file -y -h" -- "$cur") )
+                fi
+                ;;
+            *)
+                COMPREPLY=( $(compgen -W "-h" -- "$cur") )
+                ;;
+        esac
+        return 0
+    fi
+
+    COMPREPLY=( $(compgen -W "-h --help -v -c -a" -- "$cur") )
+}
+complete -F _pipower5 pipower5
