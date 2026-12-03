@@ -20,6 +20,8 @@ def _firmware_cli(argv):
     rec.add_argument("--file", default="", help="local .bin to write")
     rec.add_argument("--version", dest="version_flag", default="", help="release version")
     rec.add_argument("-y", "--yes", action="store_true", help="skip the confirmation")
+    fac = sub.add_parser("factory", help="boot the untouched Factory APP again")
+    fac.add_argument("-y", "--yes", action="store_true", help="skip the confirmation")
 
     args = parser.parse_args(argv)
 
@@ -41,6 +43,27 @@ def _firmware_cli(argv):
             print("no firmware releases")
         for ver, tag, _assets in versions:
             print("%-12s %s" % (ver, tag))
+        return
+
+    if args.cmd == "factory":
+        from .iap import restore_factory
+        print("This will switch the board back to the Factory APP (the New APP "
+              "partition is left untouched).")
+        if not args.yes:
+            answer = input("Continue? [y/N] ").strip().lower()
+            if answer not in ("y", "yes"):
+                raise SystemExit("aborted")
+        service = _firmware_service("stop")
+        _i2c_release()
+        try:
+            restore_factory(log=print)
+        except Exception as e:
+            print("restore factory failed: %s" % e)
+            raise SystemExit(1)
+        finally:
+            _i2c_reload()
+            if service:
+                _firmware_service("start")
         return
 
     if args.cmd == "recover":

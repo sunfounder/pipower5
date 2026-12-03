@@ -42,6 +42,29 @@ def _iap():
     return Iap(GLOBALS)
 
 
+def restore_factory(log=print):
+    """Ask the bootloader to boot the untouched Factory APP again."""
+    iap = _iap()
+    if not iap.check_boot_mode():
+        try:
+            iap.enter_boot_mode()
+        except OSError:
+            pass
+        if not iap.check_boot_mode():
+            raise RuntimeError("bootloader is not answering (0x5D); pull BOOT1 low and power-cycle")
+    log("board firmware (before): %s" % iap.get_app_verion())
+    if not iap.restore_factory_firmware():
+        raise RuntimeError("restore factory command was rejected")
+    for _ in range(10):
+        time.sleep(1)
+        ver = iap.get_app_verion()
+        if ver:
+            log("board firmware (after): %s" % ver)
+            return True
+    log("board firmware (after): no answer yet")
+    return True
+
+
 def boot_mode_ready():
     """True when the bootloader answers on 0x5D (recovery is possible)."""
     try:
