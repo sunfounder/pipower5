@@ -41,8 +41,8 @@ def _firmware_cli(argv):
         versions = fw.list_versions()
         if not versions:
             print("no firmware releases")
-        for ver, tag, _assets in versions:
-            print("%-12s %s" % (ver, tag))
+        for ver, _tag, _assets, date in versions:
+            print("%-14s %s" % (ver, date))
         return
 
     if args.cmd == "factory":
@@ -102,7 +102,7 @@ def _firmware_cli(argv):
         target = version or "latest"
         size = 0
         try:
-            for ver, _tag, assets in fw.list_versions():
+            for ver, _tag, assets, _date in fw.list_versions():
                 if not version or ver == version:
                     asset = fw._pick_asset(assets)
                     if asset:

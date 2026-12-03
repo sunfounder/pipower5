@@ -26,7 +26,8 @@ def list_versions():
         if not tag.startswith(TAG_PREFIX):
             continue
         ver = tag[len(TAG_PREFIX):]
-        out.append((ver, tag, rel.get("assets", [])))
+        date = (rel.get("published_at") or rel.get("created_at") or "")[:10]
+        out.append((ver, tag, rel.get("assets", []), date))
     return out
 
 
@@ -55,9 +56,9 @@ def download(version=None, dest_dir=None, progress=None):
         if not match:
             raise RuntimeError("firmware %s not found; available: %s"
                                % (version, ", ".join(v[0] for v in versions)))
-        ver, tag, assets = match[0]
+        ver, tag, assets, _date = match[0]
     else:
-        ver, tag, assets = versions[0]
+        ver, tag, assets, _date = versions[0]
 
     asset = _pick_asset(assets)
     if asset is None:
