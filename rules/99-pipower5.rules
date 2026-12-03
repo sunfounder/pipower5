@@ -1,5 +1,11 @@
 # pipower5 uevent rules — email notifications on power events
 # Uses systemd-run because udev runs with PrivateNetwork=yes (no DNS)
+#
+# The class directory can come up as 0664 root:gpio, without the execute bit
+# the product groups need to traverse it, and then every sysfs read fails with
+# EACCES. Keep it traversable on every device add.
+ACTION=="add", SUBSYSTEM=="pipower5", RUN+="/bin/chmod 755 /sys/class/pipower5"
+
 ACTION=="change", SUBSYSTEM=="pipower5", ENV{PIPOWER5_EVENT}=="low_battery", \
   RUN+="/usr/bin/systemd-run --no-block --collect /usr/local/bin/pipower5 send-email low_battery"
 
