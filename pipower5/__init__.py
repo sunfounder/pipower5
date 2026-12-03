@@ -1,6 +1,32 @@
 import sys
 from .version import __version__
 
+def _check_update_conditions():
+    """USB-C input and DEFAULT_ON must both hold, otherwise the reset cuts power."""
+    from .iap import boot_mode_ready
+    if boot_mode_ready():
+        print("board is in boot mode, skipping the input/DEFAULT_ON checks")
+        return
+    from .pipower5 import PiPower5
+    board = PiPower5()
+    try:
+        if not board.read_is_input_plugged_in():
+            raise SystemExit("Please connect USB-C to power the PiPower 5 before updating.")
+    except SystemExit:
+        raise
+    except Exception:
+        pass
+    try:
+        if not board.read_default_on():
+            raise SystemExit(
+                "Set the DEFAULT_ON jumper on J7 to 2-3 (DEFAULT_ON - 3V3) so the "
+                "Pi keeps its power while the MCU resets.")
+    except SystemExit:
+        raise
+    except Exception:
+        pass
+
+
 def _log_clear(msg):
     """Clear an in-place progress bar before printing a normal line."""
     sys.stdout.write("\r" + " " * 64 + "\r")
@@ -73,6 +99,7 @@ def _firmware_cli(argv):
             answer = input("Continue? [y/N] ").strip().lower()
             if answer not in ("y", "yes"):
                 raise SystemExit("aborted")
+        _check_update_conditions()
         service = _firmware_service("stop")
         _i2c_release()
         try:
@@ -150,18 +177,7 @@ def _firmware_cli(argv):
             raise SystemExit("aborted")
 
     from .iap import boot_mode_ready
-    if boot_mode_ready():
-        print("board is already in boot mode, skipping the input-power check")
-    else:
-        try:
-            if not PiPower5().read_is_input_plugged_in():
-                raise SystemExit(
-                    "Please connect USB-C to power the PiPower 5 before updating: "
-                    "the MCU reset briefly drops the 5V output.")
-        except SystemExit:
-            raise
-        except Exception:
-            pass
+    _check_update_conditions()
 
     def bar(label):
         last = {"pct": -1}

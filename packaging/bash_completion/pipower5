@@ -12,15 +12,19 @@ _pipower5() {
 
     if [ "${COMP_WORDS[1]}" = "firmware" ]; then
         if [ "$COMP_CWORD" -eq 2 ]; then
-            COMPREPLY=( $(compgen -W "version list update recover factory" -- "$cur") )
+            COMPREPLY=( $(compgen -W "version list update recover reset factory" -- "$cur") )
             return 0
         fi
         case "${COMP_WORDS[2]}" in
             update|recover|factory)
                 if [ "$prev" = "--file" ]; then
                     COMPREPLY=( $(compgen -f -- "$cur") )
-                else
+                elif [ "$prev" = "--version" ]; then
+                    COMPREPLY=( $(compgen -W "$(pipower5 firmware list 2>/dev/null | awk '{print $1}')" -- "$cur") )
+                elif [[ "$cur" == -* ]]; then
                     COMPREPLY=( $(compgen -W "--version --file -y -h" -- "$cur") )
+                else
+                    COMPREPLY=( $(compgen -W "$(pipower5 firmware list 2>/dev/null | awk '{print $1}')" -- "$cur") )
                 fi
                 ;;
             *)
