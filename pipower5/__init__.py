@@ -16,6 +16,10 @@ def _firmware_cli(argv):
                      help="release version, default latest (same as the positional)")
     upd.add_argument("--file", default="", help="flash a local .bin instead of downloading")
     upd.add_argument("-y", "--yes", action="store_true", help="skip the confirmation")
+    rec = sub.add_parser("recover", help="flash when the board is stuck in boot mode")
+    rec.add_argument("--file", default="", help="local .bin to write")
+    rec.add_argument("--version", dest="version_flag", default="", help="release version")
+    rec.add_argument("-y", "--yes", action="store_true", help="skip the confirmation")
 
     args = parser.parse_args(argv)
 
@@ -37,6 +41,25 @@ def _firmware_cli(argv):
             print("no firmware releases")
         for ver, tag, _assets in versions:
             print("%-12s %s" % (ver, tag))
+        return
+
+    if args.cmd == "recover":
+        from .iap import boot_mode_ready, flash_file
+        if not args.file or not os.path.exists(args.file):
+            raise SystemExit("pass --file <bin> for recovery")
+        if not boot_mode_ready():
+            raise SystemExit(
+                "bootloader is not answering: pull BOOT1 (PA9) low, power-cycle "
+                "the board, then run this again")
+        print("Recovering from boot mode with %s" % args.file)
+        service = _firmware_service("stop")
+        _i2c_release()
+        try:
+            flash_file(args.file, log=print, progress=None)
+        finally:
+            _i2c_reload()
+            if service:
+                _firmware_service("start")
         return
 
     version = args.version_flag or args.version
@@ -100,7 +123,14 @@ def _firmware_cli(argv):
 
     if not args.file:
         print("")
-        path, target = fw.download(version or None, progress=bar("download"))
+        try:
+            path, target = fw.download(version or None, progress=bar("download"))
+        except Exception as e:
+            sys.stdout.write("\n")
+            print("download failed: %s" % e)
+            print("Check the network connection and that the release has a "
+                  "pipower5-firmware-iap-*.bin asset.")
+            raise SystemExit(1)
         sys.stdout.write("\n")
         sys.stdout.flush()
 
@@ -114,24 +144,52 @@ def _firmware_cli(argv):
     except Exception:
         pass
 
+    from .iap import boot_mode_ready
     service = _firmware_service("stop")
     _i2c_release()
+    ok = False
     try:
-        sys.stdout.write("  %-10s [%s] %3d%%\n" % ("install", "-" * 25, 0))
-        flash_file(path, log=print, progress=bar("install"))
-        sys.stdout.write("\n")
-        sys.stdout.flush()
+        for attempt in range(2):
+            try:
+                sys.stdout.write("  %-10s [%s] %3d%%\n" % ("install", "-" * 25, 0))
+                flash_file(path, log=print, progress=bar("install"))
+                sys.stdout.write("\n")
+                sys.stdout.flush()
+                ok = True
+                break
+            except Exception as e:
+                print("\nupdate failed: %s" % e)
+                if attempt == 0 and boot_mode_ready():
+                    print("bootloader still answers, retrying ...")
+                    continue
+                if boot_mode_ready():
+                    print("the board is still in boot mode; the image was not "
+                          "written completely")
+                else:
+                    print("the MCU stopped answering: check the USB-C input and "
+                          "the I2C wiring before recovering")
+                break
     finally:
         _i2c_reload()
         if service:
             _firmware_service("start")
+
+    if not ok:
+        print("")
+        print("Recovery:")
+        print("  1. pull BOOT1 (PA9) low and power-cycle the board")
+        print("  2. run: sudo pipower5 firmware recover --file <%s>" % path)
+        print("  3. or flash the same bin over SWD")
+        raise SystemExit(1)
 
 
 def _firmware_service(action):
     import subprocess
     for name in ("pipower5.service", "pironman5.service"):
         if subprocess.call(["systemctl", "is-active", "--quiet", name]) == 0:
-            subprocess.call(["systemctl", action, name])
+            rc = subprocess.call(["systemctl", action, name])
+            if rc != 0:
+                print("warning: could not %s %s (rc=%d)" % (action, name, rc))
             return name
     return None
 

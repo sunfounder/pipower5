@@ -42,6 +42,15 @@ def _iap():
     return Iap(GLOBALS)
 
 
+def boot_mode_ready():
+    """True when the bootloader answers on 0x5D (recovery is possible)."""
+    try:
+        iap = _iap()
+        return bool(iap.check_boot_mode())
+    except Exception:
+        return False
+
+
 def app_version():
     from .iap import Iap, IAP_DATA_LEN  # noqa: F401  (proves smbus2 present)
     return Iap(GLOBALS).get_app_verion()
