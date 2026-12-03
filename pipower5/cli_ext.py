@@ -491,6 +491,8 @@ def handle(args, board=None, current_config=None, config_path=None):
     if not requested(args):
         return {}
 
+    from .pipower5 import PowerSource
+
     if board is None:
         from .pipower5 import PiPower5
         board = PiPower5()
