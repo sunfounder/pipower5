@@ -20,6 +20,14 @@ ACTION=="change", SUBSYSTEM=="pipower5", \
   RUN+="/usr/bin/logger -t pipower5 'PiPower5 event: $env{PIPOWER5_EVENT}'"
 
 # ---------------------------------------------------------------------------
+# Shutdown requested by the MCU. The driver hands the request to /sbin/poweroff,
+# so systemd is already stopping everything; record the reason and do not start
+# a job here that has to survive the shutdown (it would be killed anyway).
+# ---------------------------------------------------------------------------
+ACTION=="offline", SUBSYSTEM=="pipower5", \
+  RUN+="/usr/bin/logger -t pipower5 'PiPower5 shutdown: $env{PIPOWER5_EVENT}'"
+
+# ---------------------------------------------------------------------------
 # Allow the pironman5 group to read the pipower5 sysfs attributes without sudo.
 # The driver creates /sys/class/pipower5/pipower5/* with root-only modes, so a
 # normal user (e.g. the one running the CLI or a production-test script) hits
