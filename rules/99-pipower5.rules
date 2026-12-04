@@ -1,5 +1,11 @@
 # pipower5 uevent rules — email notifications on power events
 # Uses systemd-run because udev runs with PrivateNetwork=yes (no DNS)
+#
+# The class directory can come up as 0664 root:gpio, without the execute bit
+# the product groups need to traverse it, and then every sysfs read fails with
+# EACCES. Keep it traversable on every device add.
+ACTION=="add", SUBSYSTEM=="pipower5", RUN+="/bin/chmod 755 /sys/class/pipower5"
+
 ACTION=="change", SUBSYSTEM=="pipower5", ENV{PIPOWER5_EVENT}=="low_battery", \
   RUN+="/usr/bin/systemd-run --no-block --collect /usr/local/bin/pipower5 send-email low_battery"
 
@@ -20,12 +26,11 @@ ACTION=="change", SUBSYSTEM=="pipower5", \
   RUN+="/usr/bin/logger -t pipower5 'PiPower5 event: $env{PIPOWER5_EVENT}'"
 
 # ---------------------------------------------------------------------------
-# Allow the pironman5 group to read the pipower5 sysfs attributes without sudo.
-# The driver creates /sys/class/pipower5/pipower5/* with root-only modes, so a
-# normal user (e.g. the one running the CLI or a production-test script) hits
-# PermissionError on charge_current_max etc. Grant group read on every add
-# event; the group is created and the user added to it by the pironman5
-# installer.
+# Give the product group read/write access to the sysfs attributes without sudo.
+# The class directory can come up as 0664 root:gpio; without the execute bit the
+# group cannot traverse it and every read fails with EACCES. A rule cannot call
+# the shell here, so the modes are set by chmod directly.
 # ---------------------------------------------------------------------------
 SUBSYSTEM=="pipower5", ACTION=="add", \
-  RUN+="/bin/sh -c 'chmod g+x /sys/class/pipower5 2>/dev/null; chmod -R g+rw /sys/class/pipower5/pipower5 2>/dev/null'"
+  RUN+="/usr/bin/chmod 755 /sys/class/pipower5", \
+  RUN+="/usr/bin/chmod -R g+rw /sys/class/pipower5/pipower5"

@@ -1,19 +1,25 @@
-from .version import __version__
+import sys
 
-def update_config_file(config, config_path):
-    import json
-    current = None
-    with open(config_path, 'r') as f:
-        current = json.load(f)
-    for key in config:
-        if key in current:
-            current[key].update(config[key])
-        else:
-            current[key] = config[key]
-    with open(config_path, 'w') as f:
-        json.dump(current, f, indent=4)
+from .version import __version__
+from .cli_ext import firmware_cli as _firmware_cli
+from .cli_ext import foreign_commands
+from .cli_ext import run_command
+from .cli_ext import run_foreign
+from .cli_ext import handle as handle_hardware
+from .cli_ext import register as register_hardware_options
+from .cli_ext import save as save_hardware_settings
+from .cli_ext import sync_to_pironman5_config
+from .cli_ext import update_config_file
+
 
 def main():
+    import sys as _sys
+    if len(_sys.argv) >= 2 and _sys.argv[1] == "firmware":
+        try:
+            return _firmware_cli(_sys.argv[2:] or ["-h"])
+        except KeyboardInterrupt:
+            return 130
+
     import time
     import argparse
 
@@ -83,10 +89,17 @@ def main():
     debug_level = 'INFO'
     new_sys_config = {}
     new_peripheral_config = {}
+    # Own commands, the service pair, and whatever other installed packages add
+    OWN_COMMANDS = ["doctor", "uninstall", "info", "status", "send-email", "firmware"]
+    SERVICE_COMMANDS = ["start", "stop"]
+    FOREIGN_COMMANDS = [c for c in foreign_commands() if c not in OWN_COMMANDS]
+    COMMANDS = (OWN_COMMANDS
+                + [c for c in SERVICE_COMMANDS if c not in FOREIGN_COMMANDS]
+                + FOREIGN_COMMANDS)
 
     parser = argparse.ArgumentParser(prog='pipower5', description='PiPower 5')
     parser.add_argument("command",
-                        choices=["doctor", "uninstall", "info", "status", "send-email"],
+                        choices=COMMANDS,
                         nargs="?",
                         help="Command")
     parser.add_argument("--fix", action="store_true", help="Attempt auto-repair (with doctor)")
@@ -96,44 +109,33 @@ def main():
     parser.add_argument("-dl", "--debug-level", nargs='?', default='', choices=['debug', 'info', 'warning', 'error', 'critical'], help="Debug level")
     parser.add_argument("-rd", "--remove-dashboard", action="store_true", help="Remove dashboard")
     parser.add_argument("-cp", "--config-path", nargs='?', default='', help="Config path")
-
-    parser.add_argument('-sp', '--shutdown-percentage', nargs='?', default='', help='Set shutdown percentage, leave empty to read')
-    parser.add_argument('-bfc', '--battery-full-capacity', nargs='?', default='', help='Set battery full (design) capacity in mAh, leave empty to read')
-    parser.add_argument('-iv', '--input-voltage', action='store_true', help='Read input voltage')
-    parser.add_argument('-ic', '--input-current', action='store_true', help='Read input current')
-    parser.add_argument('-ov', '--output-voltage', action='store_true', help='Read output voltage')
-    parser.add_argument('-oc', '--output-current', action='store_true', help='Read output current')
-    parser.add_argument('-bv', '--battery-voltage', action='store_true', help='Read battery voltage')
-    parser.add_argument('-bc', '--battery-current', action='store_true', help='Read battery current (positive for both charging and discharging - use -ichg for charging state)')
-    parser.add_argument('-bp', '--battery-percentage', action='store_true', help='Read battery percentage')
-    parser.add_argument('-bs', '--battery-source', action='store_true', help='Read battery source')
-    parser.add_argument('-ii', '--is-input-plugged_in', action='store_true', help='Read is input plugged in')
-    parser.add_argument('-ichg', '--is-charging', action='store_true', help='Read is charging')
-    parser.add_argument('-do', '--default-on', action='store_true', help='Read default on')
-    parser.add_argument('-pb', '--power-btn', action='store_true', help='Read power button')
-    parser.add_argument('-cc', '--charging-current', action='store_true', help='Max charging current')
-    parser.add_argument('-a', '--all', action='store_true', help='Show all status')
-    parser.add_argument('-fv', '--firmware', action='store_true', help='PiPower5 MCU firmware version')
-    parser.add_argument('-dv', '--driver-version', action='store_true', help='PiPower5 kernel driver version')
-    parser.add_argument('-pfs', '--power-failure-simulation', nargs='?', default='', help='Power failure simulation (seconds)')
-    parser.add_argument("-seo", '--send-email-on', nargs='*', default=None, help="Send email on events (space or comma separated; leave empty to read)")
-    parser.add_argument("-set", '--send-email-to', nargs='?', default='', help="Email recipient address")
-    parser.add_argument("-ss", '--smtp-server', nargs='?', default='', help="SMTP server")
-    parser.add_argument("-smp", '--smtp-port', nargs='?', default='', help="SMTP port")
-    parser.add_argument("-se", '--smtp-email', nargs='?', default='', help="SMTP email")
-    parser.add_argument("-spw", '--smtp-password', nargs='?', default='', help="SMTP password")
-    parser.add_argument("-ssc", '--smtp-security', nargs='?', default='', help="SMTP security: none, ssl, tls")
-    parser.add_argument("-bzo", '--buzz-on', nargs='*', default=None, help='Buzzer event bitmask (e.g. 0x7F), leave empty to read')
-    parser.add_argument("-bzv", '--buzzer-volume', nargs='?', default='', help='Buzzer volume (0-10), leave empty to read')
-    parser.add_argument("-bzt", '--buzzer-test', nargs='?', default='', help='Test buzzer: event name or frequency')
-
     parser.add_argument("-u", "--temperature-unit", choices=["C", "F"], nargs='?', default='', help="Temperature unit")
+
+    register_hardware_options(parser)
+
 
     args, extra = parser.parse_known_args()
 
     if not len(sys.argv) > 1:
         parser.print_help()
         quit()
+
+    # ── Commands owned by another installed package ──
+    if args.command in FOREIGN_COMMANDS:
+        try:
+            return run_foreign(args.command, sys.argv[2:])
+        except ImportError as e:
+            print("The Pironman 5 commands are not usable here (%s)." % e)
+            print("Reinstall the web service: sudo /opt/pipower5/venv/bin/pip "
+                  "install --upgrade pironman5")
+            return 1
+
+    if args.command in SERVICE_COMMANDS:
+        print("PiPower 5 has no background service of its own.")
+        print("The dashboard and monitoring run in the Pironman 5 web service; "
+              "install it to use 'pipower5 %s':" % args.command)
+        print("  sudo /opt/pipower5/venv/bin/pip install pironman5")
+        return 0
 
     # ── Commands that don't need hardware ──
     if args.command == "doctor":
@@ -228,65 +230,14 @@ def main():
                 print(f"Invalid value for database retention days, it should be a number")
                 quit()
 
-    pipower5 = PiPower5()
-
     if args.command in ("info", "status"):
         args.all = True  # alias for -a
 
     if args.command == "send-email":
-        if len(extra) < 1:
-            print("Usage: pipower5 send-email <event>")
-            print("Events: battery_activated low_battery power_disconnected power_restored power_insufficient")
-            print("        battery_critical_shutdown battery_voltage_critical_shutdown")
-            quit()
-        event = extra[0]
-
-        # Load config: merge pironman5 + pipower5 CLI (pironman5 takes priority for non-empty values)
-        pironman5_config = "/opt/pironman5/config.json"
-        if os.path.exists(pironman5_config):
-            with open(pironman5_config, 'r') as f:
-                cfg = json.load(f).get('system', {})
-            # Merge CLI config as fallback for empty/missing values
-            if os.path.exists(config_path):
-                cli_cfg = current_config.get('system', {})
-                for k in ('send_email_to', 'smtp_server', 'smtp_email', 'smtp_password', 'smtp_port', 'smtp_security'):
-                    if not cfg.get(k) and cli_cfg.get(k):
-                        cfg[k] = cli_cfg[k]
-        elif os.path.exists(config_path):
-            cfg = current_config.get('system', {})
-        else:
-            cfg = SYSTEM_DEFAULT_CONFIG
-
-        from .email_sender import EmailSender
-
-        # Check if this event is enabled in send_email_on
-        send_email_on = cfg.get('send_email_on', [])
-        if send_email_on and event not in send_email_on:
-            print(f"Email for '{event}' is disabled in send_email_on config")
-            quit()
-
-        sender = EmailSender(cfg)
-        bat_pct = pipower5.read_battery_percentage()
-        bat_cur = pipower5.read_battery_current()
-        is_plugged = pipower5.read_is_input_plugged_in()
-        is_charging = pipower5.read_is_charging()
-        data = {
-            'device_name': 'PiPower5',
-            'battery_percentage': bat_pct,
-            'battery_voltage': f"{pipower5.read_battery_voltage() / 1000:.1f}V",
-            'shutdown_percentage': pipower5.read_shutdown_percentage(),
-            'battery_current_output': bat_cur,
-            'estimated_time': 'N/A',
-            'switch_time': time.strftime('%Y-%m-%d %H:%M:%S'),
-            'input_status': 'Plugged In' if is_plugged else 'Unplugged',
-            'charging_status': 'Charging' if is_charging else ('Not Charging' if is_plugged else 'N/A (on battery)'),
-        }
-        result = sender.send_preset_email(event, data)
-        if result is True:
-            print(f"Email sent for: {event}")
-        else:
-            print(f"Failed to send email: {result}")
+        run_command("send-email", extra, current_config, config_path)
         quit()
+
+    pipower5 = PiPower5()
 
     if args.remove_dashboard:
         import os
@@ -313,226 +264,6 @@ def main():
                 quit()
             new_sys_config['temperature_unit'] = args.temperature_unit
             print(f"Set Temperature unit: {args.temperature_unit}")
+    new_sys_config.update(handle_hardware(args, pipower5, current_config, config_path))
+    save_hardware_settings(new_sys_config, config_path)
 
-    if args.shutdown_percentage != '':
-        if args.shutdown_percentage == None:
-            print(f"Shutdown battery percentage: {pipower5.read_shutdown_percentage()}%")
-        else:
-            if int(args.shutdown_percentage) < 10:
-                print("Failed, shutdown battery percentage minimal is 10%")
-            elif int(args.shutdown_percentage) > 100:
-                print("Failed, shutdown battery percentage maximal is 100%")
-            else:
-                pipower5.write_shutdown_percentage(int(args.shutdown_percentage))
-                new_sys_config['shutdown_percentage'] = int(args.shutdown_percentage)
-                time.sleep(0.5)
-                if pipower5.read_shutdown_percentage() == int(args.shutdown_percentage):
-                    print(f"Success, shutdown battery percentage: {pipower5.read_shutdown_percentage()}%")
-    
-    if args.battery_full_capacity != '':
-        if args.battery_full_capacity == None:
-            print(f"Battery full capacity: {pipower5.read_battery_full_capacity()} mAh")
-        else:
-            try:
-                capacity = int(args.battery_full_capacity)
-            except ValueError:
-                print("Failed, battery full capacity should be a number (mAh)")
-                quit()
-            ok, message = pipower5.write_battery_full_capacity(capacity)
-            print(("Success, battery full capacity: " if ok else "Failed, ") + message)
-
-    if args.input_voltage:
-        print(f"Input voltage: {pipower5.read_input_voltage()} mV")
-    if args.input_current:
-        print(f"Input current: {pipower5.read_input_current()} mA")
-    if args.output_voltage:
-        print(f"Output voltage: {pipower5.read_output_voltage()} mV")
-    if args.output_current:
-        print(f"Output current: {pipower5.read_output_current()} mA")
-    if args.battery_voltage:
-        print(f"Battery voltage: {pipower5.read_battery_voltage()} mV")
-    if args.battery_current:
-        print(f"Battery current: {pipower5.read_battery_current()} mA")
-    if args.battery_percentage:
-        print(f"Battery percentage: {pipower5.read_battery_percentage()} %")
-    if args.battery_source:
-        power_source = pipower5.read_power_source()
-        print(f"Power source: {power_source} ({'Battery' if power_source == PowerSource.BATTERY else 'External'})")
-    if args.is_input_plugged_in:
-        print(f"Input plugged in: {pipower5.read_is_input_plugged_in()}")
-    if args.is_charging:
-        print(f"Charging: {pipower5.read_is_charging()}")
-    if args.default_on:
-        print(f"Default on: {'on' if pipower5.read_default_on() else 'off'}")
-    if args.power_btn:
-        button_state = pipower5.read_power_btn()
-        print(f"Power button: {int(button_state)} - {button_state.name}")
-    if args.charging_current:
-        print(f"Max charging current: {pipower5.get_max_charge_current()} mA")
-    if args.all:
-        data_buffer = pipower5.read_all()
-        #
-        button_state = pipower5.read_power_btn()
-        print(f'''
-Input:
-    voltage: {data_buffer['input_voltage']} mV
-    current: {data_buffer['input_current']} mA
-    power: {data_buffer['input_voltage'] * data_buffer['input_current'] * 0.000001:.3f} W
-    plugged in: {data_buffer['is_input_plugged_in']}
-Output: 
-    voltage: {data_buffer['output_voltage']} mV
-    current: {data_buffer['output_current']} mA
-    power: {data_buffer['output_voltage'] * data_buffer['output_current'] * 0.000001:.3f} W
-Battery:
-    voltage: {data_buffer['battery_voltage']} mV
-    current: {data_buffer['battery_current']} mA
-    power: {data_buffer['battery_voltage'] * data_buffer['battery_current'] * 0.000001:.3f} W
-    percentage: {data_buffer['battery_percentage']} %
-    source: {data_buffer['power_source']} - {'Battery' if data_buffer['power_source'] == PowerSource.BATTERY else 'External'}
-    charging: {data_buffer['is_charging']}
-
-Internal:
-    power button: {int(button_state)} - {button_state.name}
-    max charging current: {pipower5.get_max_charge_current()} mA
-    default on: {'on' if pipower5.read_default_on() else 'off'}
-    shutdown percentage: {pipower5.read_shutdown_percentage()} %
-    battery full capacity: {pipower5.read_battery_full_capacity()} mAh
-
-Versions:
-    python:   {__version__}
-    driver:   {pipower5.read_driver_version()}
-    firmware: {pipower5.read_firmware_version()}
-''')
-    if args.firmware:
-        print(f"PiPower5 MCU firmware version: {pipower5.read_firmware_version()}")
-    if args.driver_version:
-        print(f"PiPower5 kernel driver version: {pipower5.read_driver_version()}")
-
-    # power failure simulation
-    if args.power_failure_simulation != '':
-        test_time = 60
-        if args.power_failure_simulation != None:
-            try:
-                test_time = int(args.power_failure_simulation)
-                test_time = max(10, min(test_time, 600))
-            except ValueError:
-                pass
-        pipower5.power_failure_simulation(test_time)
-    # send email config
-    if args.send_email_on is not None:
-        if not args.send_email_on:
-            print(f"Send email on: {current_config['system']['send_email_on']}")
-        else:
-            import json as _json
-            _events = [e.strip() for v in args.send_email_on for e in str(v).split(',') if e.strip()]
-            email_cfg = _json.loads(_json.dumps(current_config['system']))
-            email_cfg['send_email_on'] = _events
-            new_sys_config['send_email_on'] = _events
-            print(f"Set Send email on: {_events}")
-    if args.send_email_to != '':
-        if args.send_email_to == None:
-            print(f"Send email to: {current_config['system']['send_email_to']}")
-        else:
-            new_sys_config['send_email_to'] = args.send_email_to
-            print(f"Set Send email to: {args.send_email_to}")
-    if args.smtp_server != '':
-        if args.smtp_server == None:
-            print(f"SMTP server: {current_config['system']['smtp_server']}")
-        else:
-            new_sys_config['smtp_server'] = args.smtp_server
-    if args.smtp_port != '':
-        if args.smtp_port == None:
-            print(f"SMTP port: {current_config['system']['smtp_port']}")
-        else:
-            new_sys_config['smtp_port'] = args.smtp_port
-    if args.smtp_email != '':
-        if args.smtp_email == None:
-            print(f"SMTP email: {current_config['system']['smtp_email']}")
-        else:
-            new_sys_config['smtp_email'] = args.smtp_email
-    if args.smtp_password != '':
-        if args.smtp_password == None:
-            print("SMTP password: ***")
-        else:
-            new_sys_config['smtp_password'] = args.smtp_password
-    if args.smtp_security != '':
-        if args.smtp_security == None:
-            print(f"SMTP security: {current_config['system']['smtp_security']}")
-        else:
-            sec = args.smtp_security.lower()
-            if sec not in ['none', 'tls', 'ssl']:
-                print("Invalid SMTP security, use: none, tls, ssl")
-                quit()
-            new_sys_config['smtp_security'] = sec
-    # buzzer
-    if args.buzz_on is not None:
-        if not args.buzz_on:
-            mask = pipower5.get_buzz_on()
-            events = pipower5._bitmask_to_events(mask)
-            print(f"Buzz on: 0x{mask:02X} => {events}")
-        else:
-            # Accept space/comma separated event names or a hex bitmask
-            events = [e.strip() for v in args.buzz_on for e in str(v).split(',') if e.strip()]
-            if len(events) == 1 and (events[0].startswith("0x") or events[0].startswith("0X")):
-                mask = events[0]
-            else:
-                mask = f"0x{pipower5._events_to_bitmask(events):02X}"
-            pipower5._write_sysfs("buzz_on", mask)
-            new_sys_config['pipower5_buzz_on'] = events
-            print(f"Set buzz_on: {mask} => {events}")
-    if args.buzzer_volume != '':
-        if args.buzzer_volume == None:
-            print(f"Buzzer volume: {pipower5.read_buzzer_volume()}")
-        else:
-            vol = int(args.buzzer_volume)
-            pipower5.set_buzzer_volume(vol)
-            new_sys_config['pipower5_buzzer_volume'] = vol
-            print(f"Set buzzer volume: {vol}")
-    if args.buzzer_test != '':
-        if args.buzzer_test == None:
-            try:
-                _seq = pipower5._read_sysfs("buzz_seq")
-                _names = [ln.split("=")[0].strip() for ln in str(_seq).splitlines() if "=" in ln]
-                print("Available events: " + ", ".join(_names))
-            except Exception:
-                pass
-            print("Usage: --buzzer-test <frequency> (e.g. 440) or --buzzer-test <event_name>")
-        else:
-            from .device import DEVICE_PATH as _DP
-            val = args.buzzer_test
-            try:
-                freq = int(val)
-                pipower5._write_sysfs("buzzer_play", str(freq))
-                print(f"Playing {freq}Hz for 5s...")
-            except ValueError:
-                # The kernel driver also accepts an event name on buzzer_play (see the
-                # buzz_seq sysfs); pass it straight through so the sequence plays.
-                pipower5._write_sysfs("buzzer_play", val)
-                print(f"Playing buzz sequence for event '{val}'...")
-
-    # ── Also sync to pironman5 config if running under pironman5 ──────
-    def _sync_to_pironman5_config(patches):
-        """If pironman5 config exists, apply the same patches to it."""
-        pironman5_config = "/opt/pironman5/config.json"
-        if not os.path.exists(pironman5_config):
-            return
-        try:
-            with open(pironman5_config, 'r') as f:
-                pm5 = json.load(f)
-            if 'system' not in pm5:
-                pm5['system'] = {}
-            for k, v in patches.items():
-                pm5['system'][k] = v
-            with open(pironman5_config, 'w') as f:
-                json.dump(pm5, f, indent=4)
-        except Exception as e:
-            print(f"  [notice] Could not sync to pironman5 config: {e}")
-
-    if len(new_sys_config) > 0 or len(new_peripheral_config) > 0:
-        new_config = {
-            'system': new_sys_config,
-            'peripherals': new_peripheral_config
-        }
-
-        update_config_file(new_config, config_path)
-        _sync_to_pironman5_config(new_sys_config)
