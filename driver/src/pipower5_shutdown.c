@@ -89,9 +89,19 @@ bool pipower5_shutdown_request_confirmed(struct pipower5_device *pi_dev)
   return true;
 }
 
+/*
+ * True once a shutdown has been handed to user space. The poll work keeps
+ * running until the power actually goes away, so without this guard every
+ * poll would spawn /sbin/poweroff again.
+ */
+static bool shutdown_started;
+
 void pipower5_handle_shutdown(struct pipower5_device *pi_dev)
 {
   const char *reason;
+
+  if (shutdown_started)
+    return;
 
   switch (pi_dev->shutdown_request) {
   case SHUTDOWN_REQUEST_LOW_BATTERY:
@@ -125,7 +135,15 @@ void pipower5_handle_shutdown(struct pipower5_device *pi_dev)
     kobject_uevent_env(&pi_dev->pipower5_dev->kobj, KOBJ_OFFLINE, envp);
   }
 
-  kernel_power_off();
+  /*
+   * The MCU asks for this shutdown while the Pi is running, so run the normal
+   * poweroff path instead of cutting the power here: services get their
+   * ExecStop, journald closes the journal and the filesystems are unmounted.
+   * force=true keeps the old behaviour when user space cannot be reached, the
+   * kernel cuts the power itself in that case.
+   */
+  shutdown_started = true;
+  orderly_poweroff(true);
 }
 
 MODULE_AUTHOR("SunFounder <service@sunfounder.com>");
