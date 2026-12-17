@@ -177,20 +177,20 @@ def firmware_cli(argv):
         service = _firmware_service("stop")
         _i2c_release()
         try:
-            restore_factory(log=print, reset=reset_safe)
+            # Never reset here: the Factory APP may be older than 2.0.13 and its
+            # boot would cut the Pi's 5V rail.
+            restore_factory(log=print, reset=False)
         except Exception as e:
             print("restore factory failed: %s" % e)
+            _i2c_reload()
+            _start_service(service)
             raise SystemExit(1)
-        finally:
-            if reset_safe:
-                _i2c_reload()
-                _start_service(service)
-        if not reset_safe:
-            print("")
-            print("Firmware %s is below 2.0.13, so the MCU is not reset here." % running)
-            print("The board stays in the bootloader until it is power-cycled.")
-            print("Unplug the USB-C input (or switch the power off), power it on again;")
-            print("the Factory APP will start.")
+        print("")
+        print("The MCU is not reset here: a Factory APP older than 2.0.13 cuts the")
+        print("Pi's power when it starts.")
+        print("The board stays in the bootloader until it is power-cycled.")
+        print("Unplug the USB-C input (or switch the power off), power it on again;")
+        print("the Factory APP will start.")
         return
 
     if args.cmd == "recover":
@@ -242,6 +242,11 @@ def firmware_cli(argv):
     if in_boot:
         current = "unknown (board is in boot mode)"
 
+    # The reset is safe only when the firmware that boots next keeps the rails
+    # up (2.0.13 and newer), so update looks at the target, not at the running
+    # version. A local file has no version to check and stays on the safe side.
+    reset_safe = _fw_reset_is_safe(target)
+
     print("")
     print("Current firmware : %s" % current)
     print("Target firmware  : %s%s" % (target, " (%d bytes)" % size if size else ""))
@@ -290,6 +295,7 @@ def firmware_cli(argv):
             raise SystemExit(1)
         sys.stdout.write("\n")
         sys.stdout.flush()
+        reset_safe = _fw_reset_is_safe(target)
 
     from .iap import boot_mode_ready
     enabled = [n for n in ("pipower5.service", "pironman5.service")
@@ -360,6 +366,10 @@ def firmware_cli(argv):
 
     if not reset_safe:
         print("")
+        if _fw_version_tuple(target) is not None:
+            print("Note: firmware %s is below 2.0.13: booting it will cut the Pi's 5V"
+                  % target)
+            print("rail, so the Pi will power off until a 2.0.13 or newer image runs.")
         print("The new firmware starts after a power cycle of the whole device.")
         print("Unplug the USB-C input (or switch the power off), power it on again")
         print("and run 'sudo pipower5 firmware version' to confirm the new version.")

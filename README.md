@@ -83,20 +83,23 @@ sudo pipower5 firmware recover --file x.bin   # flash from boot mode (2.0.13+)
 sudo pipower5 firmware factory    # go back to the Factory APP
 ```
 
-Firmware below 2.0.13 cuts the Pi's 5V rail when the MCU is reset, so the CLI
-checks the running firmware version (sysfs firmware_version) before touching
-the MCU:
+Firmware below 2.0.13 cuts the Pi's 5V rail when its APP starts, so the CLI
+never lets the MCU boot into such an image by itself:
 
-- below 2.0.13: reset and recover report that they are not supported. update
-  and factory stop after the verify and do not reset the MCU; the board stays
-  in the bootloader. Unplug the USB-C input and plug it in again (or switch
-  the power off and on) to start the new firmware, then check version.
-- 2.0.13 and newer: unchanged. update and factory reset the MCU and restart
-  the service automatically; reset and recover work as before.
+- reset / recover: only on a running firmware of 2.0.13 or newer (read from
+  sysfs firmware_version). Below that they report that they are not
+  supported.
+- update: the target version decides. A target below 2.0.13, or a local
+  --file whose version cannot be read, is written and verified without a
+  reset: the board stays in the bootloader and the firmware starts after
+  you power-cycle the whole device. A target of 2.0.13 or newer is reset
+  into the new firmware and the service restarts automatically.
+- factory: never resets the MCU, on any version. The Factory APP may be
+  older than 2.0.13 and would cut the Pi's power when it starts; the board
+  stays in the bootloader until you switch the whole device off and on.
 
-An unreadable version is treated as below 2.0.13. The update needs the USB-C
-input connected and DEFAULT_ON (J7 2-3). firmware update refuses to run while
-the board is in boot mode.
+The update needs the USB-C input connected and DEFAULT_ON (J7 2-3).
+firmware update refuses to run while the board is in boot mode.
 
 ## Web Dashboard
 
