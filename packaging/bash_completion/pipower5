@@ -12,11 +12,11 @@ _pipower5() {
 
     if [ "${COMP_WORDS[1]}" = "firmware" ]; then
         if [ "$COMP_CWORD" -eq 2 ]; then
-            COMPREPLY=( $(compgen -W "version list update factory" -- "$cur") )
+            COMPREPLY=( $(compgen -W "version list update recover reset factory" -- "$cur") )
             return 0
         fi
         case "${COMP_WORDS[2]}" in
-            update|factory)
+            update|recover|factory)
                 if [ "$prev" = "--file" ]; then
                     COMPREPLY=( $(compgen -f -- "$cur") )
                 elif [ "$prev" = "--version" ]; then

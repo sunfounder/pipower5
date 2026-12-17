@@ -76,21 +76,27 @@ pipower5 doctor --fix        # Auto-repair
 
 ```bash
 sudo pipower5 firmware list       # releases on GitHub
-sudo pipower5 firmware update     # latest, or: firmware update 2.0.13
 sudo pipower5 firmware version    # MCU firmware version
+sudo pipower5 firmware update     # latest, or: firmware update 2.0.13
+sudo pipower5 firmware reset      # MCU reset (firmware 2.0.13 and newer)
+sudo pipower5 firmware recover --file x.bin   # flash from boot mode (2.0.13+)
 sudo pipower5 firmware factory    # go back to the Factory APP
 ```
 
 Firmware below 2.0.13 cuts the Pi's 5V rail when the MCU is reset, so the CLI
-never resets the MCU. After update or factory the board stays in the
-bootloader and the new firmware starts after the whole device is power-cycled
-(unplug the USB-C input and plug it in again, or switch the power off and on).
-The reset and recover helpers are therefore not offered.
+checks the running firmware version (sysfs firmware_version) before touching
+the MCU:
 
-The update needs the USB-C input connected and DEFAULT_ON (J7 2-3). It stops
-the service, writes and verifies the New APP partition over I2C, then asks
-you to power-cycle the device. firmware update refuses to run while the
-board is in boot mode.
+- below 2.0.13: reset and recover report that they are not supported. update
+  and factory stop after the verify and do not reset the MCU; the board stays
+  in the bootloader. Unplug the USB-C input and plug it in again (or switch
+  the power off and on) to start the new firmware, then check version.
+- 2.0.13 and newer: unchanged. update and factory reset the MCU and restart
+  the service automatically; reset and recover work as before.
+
+An unreadable version is treated as below 2.0.13. The update needs the USB-C
+input connected and DEFAULT_ON (J7 2-3). firmware update refuses to run while
+the board is in boot mode.
 
 ## Web Dashboard
 
