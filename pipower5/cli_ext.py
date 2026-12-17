@@ -186,11 +186,7 @@ def firmware_cli(argv):
             _start_service(service)
             raise SystemExit(1)
         print("")
-        print("The MCU is not reset here: a Factory APP older than 2.0.13 cuts the")
-        print("Pi's power when it starts.")
-        print("The board stays in the bootloader until it is power-cycled.")
-        print("Unplug the USB-C input (or switch the power off), power it on again;")
-        print("the Factory APP will start.")
+        print("Done. Power off and on the whole device to start the Factory APP.")
         return
 
     if args.cmd == "recover":
