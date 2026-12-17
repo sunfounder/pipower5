@@ -33,7 +33,7 @@ def _check_update_conditions(allow_boot=False):
         raise SystemExit(
             "board is in boot mode, so USB-C and DEFAULT_ON cannot be read. "
             "Power-cycle the board without BOOT1 to boot the app, then run the "
-            "update again. (Use 'firmware recover' for emergency flashing.)")
+            "update again.")
     try:
         from .pipower5 import PiPower5
         board = PiPower5()
@@ -66,7 +66,7 @@ def _log_clear(msg):
 
 
 def firmware_cli(argv):
-    """pipower5 firmware version|list|update [version] [--file path]"""
+    """pipower5 firmware version|list|update [version] [--file path]|factory"""
     import argparse as _argparse
     import os
 
@@ -80,17 +80,12 @@ def firmware_cli(argv):
                      help="release version, default latest (same as the positional)")
     upd.add_argument("--file", default="", help="flash a local .bin instead of downloading")
     upd.add_argument("-y", "--yes", action="store_true", help="skip the confirmation")
-    rec = sub.add_parser("recover", help="flash when the board is stuck in boot mode")
-    rec.add_argument("--file", default="", help="local .bin to write")
-    rec.add_argument("--version", dest="version_flag", default="", help="release version")
-    rec.add_argument("-y", "--yes", action="store_true", help="skip the confirmation")
-    sub.add_parser("reset", help="reset the MCU (power-hold / reboot test)")
     fac = sub.add_parser("factory", help="boot the untouched Factory APP again")
     fac.add_argument("-y", "--yes", action="store_true", help="skip the confirmation")
 
     args = parser.parse_args(argv)
 
-    if args.cmd in ("version", "update", "recover", "factory", "reset") and os.geteuid() != 0:
+    if args.cmd in ("version", "update", "factory") and os.geteuid() != 0:
         raise SystemExit("'pipower5 firmware %s' needs root: run it with sudo" % args.cmd)
 
     from . import firmware as fw
@@ -113,15 +108,6 @@ def firmware_cli(argv):
             print("%-14s %s" % (ver, date))
         return
 
-    if args.cmd == "reset":
-        from .iap import reset_board
-        _i2c_release()
-        try:
-            reset_board(log=_log_clear)
-        finally:
-            _i2c_reload()
-        return
-
     if args.cmd == "factory":
         from .iap import restore_factory
         print("This will switch the board back to the Factory APP (the New APP "
@@ -134,31 +120,16 @@ def firmware_cli(argv):
         service = _firmware_service("stop")
         _i2c_release()
         try:
-            restore_factory(log=print)
+            restore_factory(log=print, reset=False)
         except Exception as e:
             print("restore factory failed: %s" % e)
+            _i2c_reload()
+            _start_service(service)
             raise SystemExit(1)
-        finally:
-            _i2c_reload()
-            _start_service(service)
-        return
-
-    if args.cmd == "recover":
-        from .iap import boot_mode_ready, flash_file
-        if not args.file or not os.path.exists(args.file):
-            raise SystemExit("pass --file <bin> for recovery")
-        if not boot_mode_ready():
-            raise SystemExit(
-                "bootloader is not answering: pull BOOT1 (PA9) low, power-cycle "
-                "the board, then run this again")
-        print("Recovering from boot mode with %s" % args.file)
-        service = _firmware_service("stop")
-        _i2c_release()
-        try:
-            flash_file(args.file, log=_log_clear, progress=None)
-        finally:
-            _i2c_reload()
-            _start_service(service)
+        print("")
+        print("The board stays in the bootloader until it is power-cycled.")
+        print("Unplug the USB-C input (or switch the power off), power it on again;")
+        print("the Factory APP will start.")
         return
 
     version = args.version_flag or args.version
@@ -203,7 +174,7 @@ def firmware_cli(argv):
     print("  1. %s" % ("use the local firmware file" if args.file else "download the firmware"))
     print("  2. stop pipower5.service (dashboard and monitoring pause)")
     print("  3. erase/write the New APP partition over I2C, then verify (about 30 s)")
-    print("  4. reset the MCU and restart the service")
+    print("  4. the new firmware starts after you power-cycle the board")
     print("Keep the USB-C input connected during the whole update.")
     if not args.yes:
         answer = input("Continue? [y/N] ").strip().lower()
@@ -242,22 +213,16 @@ def firmware_cli(argv):
         sys.stdout.flush()
 
     from .iap import boot_mode_ready
-    enabled = [n for n in ("pipower5.service", "pironman5.service")
-               if _service_enabled(n)]
     service = _firmware_service("stop")
     _i2c_release()
     ok = False
     try:
         for attempt in range(2):
             try:
-                version = flash_file(path, log=_log_clear, progress=bar("install"))
+                flash_file(path, log=_log_clear, progress=bar("install"), reset=False)
                 sys.stdout.write("\n")
                 sys.stdout.flush()
-                if version:
-                    print("firmware updated: %s -> %s" % (current, version))
-                else:
-                    print("firmware written, but the new version was not read back; "
-                          "run 'sudo pipower5 firmware version' in a few seconds")
+                print("firmware written: %s -> %s" % (current, target))
                 ok = True
                 break
             except Exception as e:
@@ -270,31 +235,26 @@ def firmware_cli(argv):
                           "written completely")
                 else:
                     print("the MCU stopped answering: check the USB-C input and "
-                          "the I2C wiring before recovering")
+                          "the I2C wiring")
                 break
     except KeyboardInterrupt:
         sys.stdout.write("\n")
         print("Aborted by user.")
         print("The New APP image may be incomplete; the board is probably in boot mode.")
-        print("Recovery: sudo pipower5 firmware factory  (or run the update again)")
+        print("Recovery: sudo pipower5 firmware factory  (then power-cycle the board)")
         raise
-    finally:
-        _i2c_reload()
-        if service:
-            _start_service(service)
-        else:
-            for name in enabled:
-                _start_service(name)
 
     if not ok:
         print("")
         print("Recovery:")
-        if boot_mode_ready():
-            print("  run on the Pi: sudo pipower5 firmware factory")
-        else:
-            print("  1. pull BOOT1 (PA9) low and power-cycle the board")
-            print("  2. run on the Pi: sudo pipower5 firmware factory")
+        print("  run on the Pi: sudo pipower5 firmware factory")
+        print("  then switch the whole device off and on again")
         raise SystemExit(1)
+
+    print("")
+    print("The new firmware starts after a power cycle of the whole device.")
+    print("Unplug the USB-C input (or switch the power off), power it on again")
+    print("and run 'sudo pipower5 firmware version' to confirm the new version.")
 
 
 def _service_enabled(name):

@@ -42,8 +42,12 @@ def _iap():
     return Iap(GLOBALS)
 
 
-def restore_factory(log=print):
-    """Ask the bootloader to boot the untouched Factory APP again."""
+def restore_factory(log=print, reset=True):
+    """Ask the bootloader to boot the untouched Factory APP again.
+
+    reset=False stops before the MCU reset: firmware below 2.0.13 cuts the
+    5V rail when the MCU restarts, so the user power-cycles the board instead.
+    """
     iap = _iap()
     if not iap.check_boot_mode():
         try:
@@ -55,6 +59,8 @@ def restore_factory(log=print):
     log("board firmware (before): %s" % iap.get_app_verion())
     if not iap.restore_factory_firmware():
         raise RuntimeError("restore factory command was rejected")
+    if not reset:
+        return True
     # RST_FACTORY only records the boot mode; the MCU still has to be reset,
     # otherwise the board stays in the bootloader.
     time.sleep(0.2)
@@ -97,8 +103,12 @@ def boot_version():
     return Iap(GLOBALS).get_boot_verion()
 
 
-def flash_file(path, log=print, progress=None, erase_progress=None):
-    """Erase + write + verify the New APP partition, then reset the device."""
+def flash_file(path, log=print, progress=None, erase_progress=None, reset=True):
+    """Erase + write + verify the New APP partition, then reset the device.
+
+    reset=False stops after the verify: the MCU stays in the bootloader and the
+    new image starts when the user power-cycles the board.
+    """
     from .iap import IAP_OK, IAP_DATA_LEN
 
     with open(path, "rb") as f:
@@ -144,6 +154,9 @@ def flash_file(path, log=print, progress=None, erase_progress=None):
 
     if not iap.verify_data(data):
         raise RuntimeError("verify failed")
+
+    if not reset:
+        return None
 
     iap.boot_reset_device()
     # Wait until the reset has taken effect and the new app answers. A reset

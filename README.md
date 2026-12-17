@@ -72,6 +72,26 @@ pipower5 doctor              # Hardware diagnostic
 pipower5 doctor --fix        # Auto-repair
 ```
 
+## Firmware update
+
+```bash
+sudo pipower5 firmware list       # releases on GitHub
+sudo pipower5 firmware update     # latest, or: firmware update 2.0.13
+sudo pipower5 firmware version    # MCU firmware version
+sudo pipower5 firmware factory    # go back to the Factory APP
+```
+
+Firmware below 2.0.13 cuts the Pi's 5V rail when the MCU is reset, so the CLI
+never resets the MCU. After update or factory the board stays in the
+bootloader and the new firmware starts after the whole device is power-cycled
+(unplug the USB-C input and plug it in again, or switch the power off and on).
+The reset and recover helpers are therefore not offered.
+
+The update needs the USB-C input connected and DEFAULT_ON (J7 2-3). It stops
+the service, writes and verifies the New APP partition over I2C, then asks
+you to power-cycle the device. firmware update refuses to run while the
+board is in boot mode.
+
 ## Web Dashboard
 
 After install, open `http://<ip>:34001` for the dashboard.
