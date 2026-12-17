@@ -180,6 +180,14 @@ static ssize_t battery_full_capacity_store(struct device *dev,
   pi_dev->design_capacity_mah = (u32)value;
   mutex_unlock(&pi_dev->lock);
 
+  /* Persist in the MCU so the value survives power cycles and driver reloads */
+  if (pi_dev->client) {
+    i2c_smbus_write_byte_data(pi_dev->client, REG_WRITE_BATTERY_CAPACITY_L,
+                              (u8)(value & 0xFF));
+    i2c_smbus_write_byte_data(pi_dev->client, REG_WRITE_BATTERY_CAPACITY_H,
+                              (u8)((value >> 8) & 0xFF));
+  }
+
   return count;
 }
 

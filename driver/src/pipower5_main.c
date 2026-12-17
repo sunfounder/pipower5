@@ -378,6 +378,22 @@ static int pipower5_probe(struct i2c_client *client) {
   pi_dev->design_capacity_mah =
       (u32)clamp_t(uint, capacity_mah, PIPOWER5_BATTERY_CAPACITY_MIN_MAH,
                    PIPOWER5_BATTERY_CAPACITY_MAX_MAH);
+
+  /* The MCU stores the pack capacity; use it when it holds a valid value,
+   * otherwise the module parameter / sysfs value stays in charge. */
+  {
+    u8 cap[2] = {0};
+    if (i2c_smbus_read_i2c_block_data(pi_dev->client,
+                                      REG_READ_BATTERY_CAPACITY, 2,
+                                      cap) == 2) {
+      u32 mcu_cap = (u32)cap[0] | ((u32)cap[1] << 8);
+      if (mcu_cap >= PIPOWER5_BATTERY_CAPACITY_MIN_MAH &&
+          mcu_cap <= PIPOWER5_BATTERY_CAPACITY_MAX_MAH) {
+        pi_dev->design_capacity_mah = mcu_cap;
+        dev_info(dev, "capacity from MCU: %u mAh\n", mcu_cap);
+      }
+    }
+  }
   /* MCU register accepts 0-10 directly */
   __pipower5_write_byte(pi_dev, REG_WRITE_BUZZER_VOL, (u8)buzzer_volume);
   __pipower5_write_byte(pi_dev, REG_WRITE_SHUTDOWN_PERCENTAGE, (u8)shutdown_pct);

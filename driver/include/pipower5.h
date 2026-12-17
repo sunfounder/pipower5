@@ -28,7 +28,9 @@
 #define REG_READ_BATTERY_VOLTAGE 8      /* 16-bit, unit: mV */
 #define REG_READ_BATTERY_CURRENT 10     /* 16-bit, unit: mA */
 #define REG_READ_BATTERY_PERCENTAGE 12  /* 8-bit, unit: % */
-#define REG_READ_BATTERY_CAPACITY 13    /* 8-bit, unit: % */
+#define REG_READ_BATTERY_CAPACITY 13    /* battery full capacity, 16-bit little endian (mAh) */
+#define REG_WRITE_BATTERY_CAPACITY_L 16 /* write command: capacity low byte */
+#define REG_WRITE_BATTERY_CAPACITY_H 17 /* write command: capacity high byte (triggers save) */
 #define REG_READ_POWER_SOURCE 15        /* 8-bit, 0=USB, 1=Battery */
 #define REG_READ_IS_INPUT_PLUGGED_IN 16 /* 8-bit, 0=Not plugged, 1=Plugged */
 #define REG_READ_IS_CHARGING 18         /* 8-bit, 0=Not charging, 1=Charging */
