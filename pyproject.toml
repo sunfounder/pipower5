@@ -24,7 +24,7 @@ dependencies = [
 pipower5 = "pipower5:main"
 
 [tool.setuptools]
-packages = ["pipower5"]
+packages = ["pipower5", "pipower5.iap"]
 
 [project.urls]
 "Homepage" = "https://github.com/sunfounder/pipower5"
