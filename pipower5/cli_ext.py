@@ -163,6 +163,19 @@ def firmware_cli(argv):
             reset_board(log=_log_clear)
         finally:
             _i2c_reload()
+        version = _wait_for_mcu_reset()
+        if version:
+            print("MCU restarted, firmware %s" % version)
+        else:
+            print("warning: the MCU did not answer again in time")
+        # The add-ons keep the state they had before the reset (the OLED can
+        # stay in its power-off state after a shutdown event), so restart the
+        # running service to make it pick up the fresh MCU state.
+        service = _firmware_service("restart")
+        if service:
+            print("Restarted %s" % service)
+        else:
+            print("No running pironman5/pipower5 service to restart.")
         return
 
     if args.cmd == "factory":
@@ -369,6 +382,30 @@ def firmware_cli(argv):
         print("The new firmware starts after a power cycle of the whole device.")
         print("Unplug the USB-C input (or switch the power off), power it on again")
         print("and run 'sudo pipower5 firmware version' to confirm the new version.")
+
+
+def _wait_for_mcu_reset(timeout=20):
+    """Wait for the MCU to answer again after `firmware reset`.
+
+    The firmware defers the reset by about 2 s, so first wait for it to go
+    down and come back before asking for the version.
+    """
+    import time
+    try:
+        from .iap import app_version
+        time.sleep(5)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            try:
+                ver = app_version()
+            except Exception:
+                ver = None
+            if ver and ver != "0.0.0":
+                return ver
+            time.sleep(0.5)
+    except Exception:
+        pass
+    return None
 
 
 def _service_enabled(name):

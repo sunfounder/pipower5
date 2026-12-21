@@ -98,6 +98,10 @@ never lets the MCU boot into such an image by itself:
   older than 2.0.13 and would cut the Pi's power when it starts; the board
   stays in the bootloader until you switch the whole device off and on.
 
+After `firmware reset` the CLI waits about 5 s for the MCU to answer again and
+restarts the running pironman5/pipower5 service, so the add-ons (OLED etc.)
+pick up the fresh MCU state.
+
 The update needs the USB-C input connected and DEFAULT_ON (J7 2-3).
 firmware update refuses to run while the board is in boot mode.
 
