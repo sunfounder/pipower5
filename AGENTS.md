@@ -29,22 +29,26 @@ pm_auto Addon (PiPower5Addon, lives in the pm_auto repo)
 - `pipower5` CLI is split: `pipower5/__init__.py` (standalone CLI + config) and
   `pipower5/cli_ext.py` (option definitions + handle/save, also imported by pironman5 CLI).
 
-## Install
+## Install — PiPower 5 users see PiPower 5 (one shared codebase)
 
-The PiPower 5 installer is **in this repo**: `install.sh` (branch `feat/persona-install`,
-PR #20 — not yet merged into `v2` as of 2026-12-22). It forwards to the pironman5 installer
-with `--variant pipower5` (branded PiPower 5 persona: /opt/pipower5, pipower5.service, pipower5
-command, PiPower 5 dashboard) plus --pironman5-branch / --pipower5-branch.
+- **The PiPower 5 installer is in this repo: `install.sh`** (merged to v2, PR #20 / 44e5f78).
 
 ```bash
 curl -sSL https://raw.githubusercontent.com/sunfounder/pipower5/v2/install.sh | sudo bash
 ```
 
-(This URL only works once the wrapper is merged to v2. The old v2 README showed the
-pironman5 --pipower5 plugin command instead — the wrapper README points here.)
-
-Installing PiPower 5 as a plugin of an existing Pironman 5 is a different path
-(pironman5 `install.sh --pipower5`, the `pipower5` hidden variant, /opt/pironman5).
+- The wrapper forwards to the pironman5 installer with `--variant pipower5` and the requested
+  branches (`--pironman5-branch`, default v1; `--pipower5-branch`, default v2; `--cn` passes
+  through). It produces the **PiPower 5 persona**: `APP_NAME=pipower5` → `/opt/pipower5`,
+  `pipower5.service`, the `pipower5` command, PiPower 5 dashboard.
+- There is ONLY ONE software stack (the pironman5 repo); PiPower 5 is the hidden `pipower5`
+  variant of it, not a fork. Keep it that way — do not copy code into this repo to "hide"
+  Pironman 5; use the persona (`SF_APP_NAME` / `SF_APP_HOME`, `pironman5/_constants.py`).
+- Do not tell PiPower 5 users to run `pironman5/install.sh --pipower5` — that is the plugin
+  path on an existing Pironman 5 chassis (/opt/pironman5). Never use `--variant ultra` for
+  a PiPower 5 install.
+- Host-app aware config path: `_pm_config_path()` in `cli_ext.py` → SF_APP_HOME/config.json,
+  else /opt/pipower5/config.json (standalone persona), else /opt/pironman5/config.json (plugin).
 
 ## Config sync contract (pipower5 CLI ↔ pironman5 dashboard)
 
