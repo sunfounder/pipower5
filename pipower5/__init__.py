@@ -10,6 +10,7 @@ from .cli_ext import register as register_hardware_options
 from .cli_ext import save as save_hardware_settings
 from .cli_ext import sync_to_pironman5_config
 from .cli_ext import update_config_file
+from .cli_ext import _pm_config_path
 
 
 def main():
@@ -186,7 +187,7 @@ def main():
         
 
     # Merge pironman5 config if running under pironman5
-    pironman5_config = "/opt/pironman5/config.json"
+    pironman5_config = _pm_config_path()
     if os.path.exists(pironman5_config):
         try:
             with open(pironman5_config, 'r') as f:
