@@ -8,13 +8,16 @@ Three ways to use PiPower 5 — pick the one that matches what you need.
 
 ### 1. Full experience (recommended)
 
-Installs the complete Pironman 5 software stack for PiPower 5: kernel driver,
-the `pipower5` CLI, **Web dashboard (port 34001)**, email notifications and the
-pm_auto addon. This is the same path our tutorials use.
+Installs everything under the PiPower 5 name: kernel driver, the `pipower5`
+CLI, **Web dashboard (port 34001)**, email notifications and the background
+service (`pipower5.service`, `/opt/pipower5`). No Pironman 5 naming anywhere.
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/sunfounder/pironman5/v1/install.sh | sudo bash -s -- --pipower5
+curl -sSL https://raw.githubusercontent.com/sunfounder/pipower5/v2/install.sh | sudo bash
 ```
+
+Already have a Pironman 5 chassis? The same script detects it and installs
+PiPower 5 as a plugin of that installation instead of creating a second one.
 
 ### 2. Driver only
 
