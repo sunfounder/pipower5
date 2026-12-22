@@ -19,8 +19,20 @@ import time
 
 from .version import __version__
 
-PIRONMAN5_CONFIG = "/opt/pironman5/config.json"
 USER_CONFIG = os.path.join(os.path.expanduser("~"), ".config", "pipower5", "config.json")
+
+
+def _pm_config_path():
+    """Config file of the host app (pipower5 in a standalone install, pironman5
+    when PiPower 5 runs as a plugin of a Pironman 5 chassis)."""
+    home = os.environ.get('SF_APP_HOME')
+    if home:
+        return os.path.join(home, 'config.json')
+    for h in ('/opt/pipower5', '/opt/pironman5'):
+        candidate = os.path.join(h, 'config.json')
+        if os.path.exists(candidate):
+            return candidate
+    return '/opt/pironman5/config.json'
 
 
 def _check_update_conditions(allow_boot=False):
@@ -556,16 +568,17 @@ def requested(args):
 
 def sync_to_pironman5_config(patches):
     """If a pironman5 config exists, apply the same patches to it."""
-    if not os.path.exists(PIRONMAN5_CONFIG):
+    path = _pm_config_path()
+    if not os.path.exists(path):
         return
     try:
-        with open(PIRONMAN5_CONFIG, 'r') as f:
+        with open(path, 'r') as f:
             pm5 = json.load(f)
         if 'system' not in pm5:
             pm5['system'] = {}
         for k, v in patches.items():
             pm5['system'][k] = v
-        with open(PIRONMAN5_CONFIG, 'w') as f:
+        with open(path, 'w') as f:
             json.dump(pm5, f, indent=4)
     except Exception as e:
         print(f"  [notice] Could not sync to pironman5 config: {e}")
@@ -811,8 +824,9 @@ def send_email(event, current_config=None, config_path=None):
     config_path = config_path or USER_CONFIG
 
     cfg = {}
-    if os.path.exists(PIRONMAN5_CONFIG):
-        with open(PIRONMAN5_CONFIG, 'r') as f:
+    pm_config = _pm_config_path()
+    if os.path.exists(pm_config):
+        with open(pm_config, 'r') as f:
             cfg = json.load(f).get('system', {})
         # The CLI config is the fallback for values pironman5 leaves empty
         cli_cfg = current_config.get('system', {})
