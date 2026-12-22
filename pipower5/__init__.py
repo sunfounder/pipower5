@@ -192,9 +192,10 @@ def main():
             with open(pironman5_config, 'r') as f:
                 pm5 = json.load(f)
             pm5_sys = pm5.get('system', pm5)
+            # When pironman5 is installed it owns the settings: always take its
+            # values so changes made on the dashboard are visible here too.
             for k, v in pm5_sys.items():
-                if k not in current_config['system'] or current_config['system'][k] == SYSTEM_DEFAULT_CONFIG.get(k):
-                    current_config['system'][k] = v
+                current_config['system'][k] = v
         except Exception:
             pass
 
