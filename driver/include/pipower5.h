@@ -171,6 +171,10 @@ struct pipower5_device {
   u16 pft_bat_v_max, pft_bat_c_max, pft_out_v_max, pft_out_c_max;
   u16 pft_bat_v_min, pft_bat_c_min, pft_out_v_min, pft_out_c_min;
   char pft_result[512];
+  bool pft_settling;              /* post-PFT: suppress power events until battery stops supplying */
+  bool pft_restore_sent;          /* the single POWER_RESTORED of this test was already emitted */
+  unsigned long pft_ext_since;    /* power_source==0 first seen while settling (0 = not yet) */
+  unsigned long pft_settle_jiffies; /* safety timeout start */
 
   /* State tracking for event detection */
   u8 last_is_input_plugged_in;
