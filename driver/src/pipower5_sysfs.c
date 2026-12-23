@@ -1014,6 +1014,13 @@ static void pipower5_pft_work_func(struct work_struct *work) {
     mutex_lock(&pi_dev->lock);
     pi_dev->vbus_enabled = true;
     pi_dev->pft_running = false;
+    pi_dev->pft_settling = true;
+
+    pi_dev->pft_restore_sent = false;
+
+    pi_dev->pft_ext_since = 0;
+    pi_dev->pft_settle_jiffies = jiffies;
+    pi_dev->battery_activated_jiffies = 0;
 
     {
       u8 bat_pct_end = pi_dev->battery_percentage;
@@ -1092,6 +1099,13 @@ static ssize_t power_failure_test_store(struct device *dev,
       cancel_delayed_work_sync(&pi_dev->pft_work);
       pi_dev->pft_running = false;
       pi_dev->pft_result[0] = '\0';
+      pi_dev->pft_settling = true;
+
+      pi_dev->pft_restore_sent = false;
+
+      pi_dev->pft_ext_since = 0;
+      pi_dev->pft_settle_jiffies = jiffies;
+      pi_dev->battery_activated_jiffies = 0;
       mutex_unlock(&pi_dev->lock);
       pipower5_enable_vbus(pi_dev);
       dev_info(&pi_dev->client->dev, "PFT cancelled\n");

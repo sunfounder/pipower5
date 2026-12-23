@@ -164,8 +164,31 @@ static void pipower5_poll_work(struct work_struct *work) {
       power_supply_changed(pi_dev->power_supply);
     }
 
+    /* After the power-failure test the power path is unsettled: input bounces
+     * and power_source can flip back to 1 after briefly showing 0.
+     * "Battery is supplying" is power_source == 1; is_charging is not used.
+     * While settling emit only the first POWER_RESTORED, then suppress all
+     * events until power_source == 0 has been continuous for 3 s (60 s is a
+     * safety timeout only). */
+    if (pi_dev->pft_settling) {
+      if (pi_dev->power_source == 0) {
+        if (!pi_dev->pft_ext_since)
+          pi_dev->pft_ext_since = jiffies;
+      } else {
+        pi_dev->pft_ext_since = 0;
+      }
+      if ((pi_dev->pft_ext_since &&
+           time_after(jiffies, pi_dev->pft_ext_since + 3 * HZ)) ||
+          time_after(jiffies, pi_dev->pft_settle_jiffies + 60 * HZ)) {
+        pi_dev->pft_settling = false;
+      }
+    }
+
     /* ── Event detection (first poll skipped to avoid false events) ── */
-    if (pi_dev->events_initialized) {
+    if (pi_dev->events_initialized &&
+        (!pi_dev->pft_settling ||
+         (!pi_dev->pft_restore_sent && pi_dev->is_input_plugged_in &&
+          !pi_dev->last_is_input_plugged_in))) {
       s16 batt_cur = (s16)pi_dev->battery_current; /* signed: +charge, -discharge */
       bool just_disconnected = false;
 
@@ -251,6 +274,10 @@ static void pipower5_poll_work(struct work_struct *work) {
         }
       }
     }
+
+    if (pi_dev->pft_settling && !pi_dev->pft_restore_sent &&
+        pi_dev->is_input_plugged_in && !pi_dev->last_is_input_plugged_in)
+      pi_dev->pft_restore_sent = true;
 
     /* Save state for next poll */
     pi_dev->last_is_input_plugged_in = pi_dev->is_input_plugged_in;
