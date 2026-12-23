@@ -153,6 +153,8 @@ def _check_module_file() -> tuple:
         f"/lib/modules/{kver}/extra/pipower5.ko",
         f"/lib/modules/{kver}/updates/pipower5.ko",
         f"/lib/modules/{kver}/updates/dkms/pipower5.ko",
+        # prebuilt install path (scripts/install_pipower5_driver.sh in pironman5)
+        f"/lib/modules/{kver}/kernel/drivers/misc/pipower5.ko",
     ]
     for path in paths:
         if os.path.exists(path):
@@ -160,12 +162,20 @@ def _check_module_file() -> tuple:
         for ext in ("", ".xz", ".zst", ".gz"):
             if os.path.exists(path + ext):
                 return True, ""
-    return False, f"pipower5.ko not found in /lib/modules/{kver}/ (checked extra/ and updates/). Driver may need rebuild."
+    rc, out = _run_command("modinfo -n pipower5 2>/dev/null || true")
+    modinfo_path = out.strip()
+    if modinfo_path and os.path.exists(modinfo_path):
+        return True, ""
+    return False, f"pipower5.ko not found in /lib/modules/{kver}/ (checked extra/, updates/ and kernel/drivers/misc/). Driver may need rebuild."
 
 def _check_dkms_status() -> tuple:
     rc, out = _run_command("dkms status pipower5 2>/dev/null || true")
     if out.strip():
         return True, out.strip()
+    # A prebuilt module is installed directly into kernel/drivers/misc/ by the
+    # installer and is not managed by DKMS; that is a valid install, not a fault.
+    if _check_module_file()[0]:
+        return True, "prebuilt module installed (DKMS not required)"
     return False, "pipower5 not registered with DKMS. Run 'sudo dkms build/install pipower5'."
 
 def doctor(fix: bool = False) -> dict:
@@ -194,7 +204,6 @@ def doctor(fix: bool = False) -> dict:
         ("dtoverlay in config.txt",_check_dtoverlay_config),
         ("device tree blob (.dtbo)",_check_dtbo_file),
         ("kernel module file",     _check_module_file),
-        ("DKMS registered",        _check_dkms_status),
     ]
 
     for name, func in checks:
@@ -254,9 +263,9 @@ def doctor(fix: bool = False) -> dict:
                 print(f"  {RED}→ Could not restore DTBO file.{RESET}")
 
         # Fix: module file missing + DKMS unregistered
-        if not results.get("DKMS registered", True) or not results.get("kernel module file", True):
-            # Try DKMS registration first (also rebuilds .ko)
-            if not results.get("DKMS registered", True):
+        if not results.get("kernel module file", True):
+            # Try DKMS/source rebuild when the module file is missing
+            if not results.get("kernel module file", True):
                 print("  → Attempting DKMS registration...")
                 src_found = None
                 for d in ["/home/pi/pipower5", "/home/kc5jim/pipower5",
@@ -299,7 +308,7 @@ def doctor(fix: bool = False) -> dict:
             mod_ok, _ = _check_module_file()
 
             # If still missing but DKMS registered, force reinstall
-            if not mod_ok and results.get("DKMS registered", False):
+            if not mod_ok:
                 print("  → Module file missing — reinstalling from DKMS...")
                 rc, out = _run_command("dkms status pipower5 2>/dev/null | head -1 | cut -d/ -f2 | cut -d, -f1")
                 ver = out.strip()
