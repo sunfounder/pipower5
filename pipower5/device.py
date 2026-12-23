@@ -153,6 +153,8 @@ def _check_module_file() -> tuple:
         f"/lib/modules/{kver}/extra/pipower5.ko",
         f"/lib/modules/{kver}/updates/pipower5.ko",
         f"/lib/modules/{kver}/updates/dkms/pipower5.ko",
+        # prebuilt install path (scripts/install_pipower5_driver.sh in pironman5)
+        f"/lib/modules/{kver}/kernel/drivers/misc/pipower5.ko",
     ]
     for path in paths:
         if os.path.exists(path):
@@ -160,12 +162,20 @@ def _check_module_file() -> tuple:
         for ext in ("", ".xz", ".zst", ".gz"):
             if os.path.exists(path + ext):
                 return True, ""
-    return False, f"pipower5.ko not found in /lib/modules/{kver}/ (checked extra/ and updates/). Driver may need rebuild."
+    rc, out = _run_command("modinfo -n pipower5 2>/dev/null || true")
+    modinfo_path = out.strip()
+    if modinfo_path and os.path.exists(modinfo_path):
+        return True, ""
+    return False, f"pipower5.ko not found in /lib/modules/{kver}/ (checked extra/, updates/ and kernel/drivers/misc/). Driver may need rebuild."
 
 def _check_dkms_status() -> tuple:
     rc, out = _run_command("dkms status pipower5 2>/dev/null || true")
     if out.strip():
         return True, out.strip()
+    # A prebuilt module is installed directly into kernel/drivers/misc/ by the
+    # installer and is not managed by DKMS; that is a valid install, not a fault.
+    if _check_module_file()[0]:
+        return True, "prebuilt module installed (DKMS not required)"
     return False, "pipower5 not registered with DKMS. Run 'sudo dkms build/install pipower5'."
 
 def doctor(fix: bool = False) -> dict:
