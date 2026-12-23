@@ -1,11 +1,5 @@
 # pipower5 uevent rules — email notifications on power events
 # Uses systemd-run because udev runs with PrivateNetwork=yes (no DNS)
-#
-# The class directory can come up as 0664 root:gpio, without the execute bit
-# the product groups need to traverse it, and then every sysfs read fails with
-# EACCES. Keep it traversable on every device add.
-ACTION=="add", SUBSYSTEM=="pipower5", RUN+="/bin/chmod 755 /sys/class/pipower5"
-
 ACTION=="change", SUBSYSTEM=="pipower5", ENV{PIPOWER5_EVENT}=="low_battery", \
   RUN+="/usr/bin/systemd-run --no-block --collect /usr/local/bin/pipower5 send-email low_battery"
 
@@ -34,11 +28,12 @@ ACTION=="offline", SUBSYSTEM=="pipower5", \
   RUN+="/usr/bin/logger -t pipower5 'PiPower5 shutdown: $env{PIPOWER5_EVENT}'"
 
 # ---------------------------------------------------------------------------
-# Give the product group read/write access to the sysfs attributes without sudo.
-# The class directory can come up as 0664 root:gpio; without the execute bit the
-# group cannot traverse it and every read fails with EACCES. A rule cannot call
-# the shell here, so the modes are set by chmod directly.
+# Sysfs permissions.
+# /sys/class/pipower5 is created without the execute bit for group/other, so a
+# non-root process cannot traverse into the device directory. A udev worker
+# cannot chmod sysfs itself (sysfs is mounted read-only in its sandbox), but it
+# can hand the job to systemd, which runs outside that sandbox.
 # ---------------------------------------------------------------------------
-SUBSYSTEM=="pipower5", ACTION=="add", \
-  RUN+="/usr/bin/chmod 755 /sys/class/pipower5", \
-  RUN+="/usr/bin/chmod -R g+rw /sys/class/pipower5/pipower5"
+# udev does not strip single quotes, so keep this a plain command (no sh -c).
+SUBSYSTEM=="pipower5", ACTION=="add|change", \
+  RUN+="/usr/bin/systemd-run --no-block --collect /bin/chmod 0775 /sys/class/pipower5"
