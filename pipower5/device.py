@@ -204,7 +204,6 @@ def doctor(fix: bool = False) -> dict:
         ("dtoverlay in config.txt",_check_dtoverlay_config),
         ("device tree blob (.dtbo)",_check_dtbo_file),
         ("kernel module file",     _check_module_file),
-        ("DKMS registered",        _check_dkms_status),
     ]
 
     for name, func in checks:
@@ -264,9 +263,9 @@ def doctor(fix: bool = False) -> dict:
                 print(f"  {RED}→ Could not restore DTBO file.{RESET}")
 
         # Fix: module file missing + DKMS unregistered
-        if not results.get("DKMS registered", True) or not results.get("kernel module file", True):
-            # Try DKMS registration first (also rebuilds .ko)
-            if not results.get("DKMS registered", True):
+        if not results.get("kernel module file", True):
+            # Try DKMS/source rebuild when the module file is missing
+            if not results.get("kernel module file", True):
                 print("  → Attempting DKMS registration...")
                 src_found = None
                 for d in ["/home/pi/pipower5", "/home/kc5jim/pipower5",
@@ -309,7 +308,7 @@ def doctor(fix: bool = False) -> dict:
             mod_ok, _ = _check_module_file()
 
             # If still missing but DKMS registered, force reinstall
-            if not mod_ok and results.get("DKMS registered", False):
+            if not mod_ok:
                 print("  → Module file missing — reinstalling from DKMS...")
                 rc, out = _run_command("dkms status pipower5 2>/dev/null | head -1 | cut -d/ -f2 | cut -d, -f1")
                 ver = out.strip()
