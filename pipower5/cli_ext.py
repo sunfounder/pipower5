@@ -147,12 +147,25 @@ def firmware_cli(argv):
         running = (PiPower5._read_sysfs("firmware_version") or "").strip()
     except Exception:
         pass
+    # 0.0.0 / empty is not a real running version: the board either still
+    # sits in boot mode or the I2C link is not answering.
+    if not running or _fw_version_tuple(running) == (0, 0, 0):
+        running = ""
     reset_safe = _fw_reset_is_safe(running)
 
     if args.cmd == "version":
+        from .iap import boot_mode_ready
         _i2c_release()
         try:
-            print("app firmware: %s" % app_version())
+            if boot_mode_ready():
+                print("board is in boot mode (app firmware is not running)")
+                print("bootloader:   %s" % boot_version())
+                return
+            ver = app_version()
+            if not ver or str(ver).strip() in ("0.0.0", "0"):
+                raise SystemExit(
+                    "cannot communicate with PiPower5 over I2C (connection failed)")
+            print("app firmware: %s" % ver)
             print("bootloader:   %s" % boot_version())
         finally:
             _i2c_reload()
@@ -269,7 +282,11 @@ def firmware_cli(argv):
     from .iap import boot_mode_ready
     in_boot = boot_mode_ready()
     if in_boot:
-        current = "unknown (board is in boot mode)"
+        current = "board is in boot mode (app not running)"
+    elif not running:
+        raise SystemExit(
+            "cannot communicate with PiPower5 over I2C (connection failed). "
+            "Check the board is powered and the pipower5 driver is loaded, then try again.")
 
     # The reset is safe only when the firmware that boots next keeps the rails
     # up (2.0.13 and newer), so update looks at the target, not at the running
