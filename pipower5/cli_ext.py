@@ -147,12 +147,25 @@ def firmware_cli(argv):
         running = (PiPower5._read_sysfs("firmware_version") or "").strip()
     except Exception:
         pass
+    # 0.0.0 / empty is not a real running version: the board either still
+    # sits in boot mode or the I2C link is not answering.
+    if not running or _fw_version_tuple(running) == (0, 0, 0):
+        running = ""
     reset_safe = _fw_reset_is_safe(running)
 
     if args.cmd == "version":
+        from .iap import boot_mode_ready
         _i2c_release()
         try:
-            print("app firmware: %s" % app_version())
+            if boot_mode_ready():
+                print("board is in boot mode (app firmware is not running)")
+                print("bootloader:   %s" % boot_version())
+                return
+            ver = app_version()
+            if not ver or str(ver).strip() in ("0.0.0", "0"):
+                raise SystemExit(
+                    "cannot communicate with PiPower5 over I2C (connection failed)")
+            print("app firmware: %s" % ver)
             print("bootloader:   %s" % boot_version())
         finally:
             _i2c_reload()
@@ -215,11 +228,17 @@ def firmware_cli(argv):
         return
 
     if args.cmd == "recover":
-        if not reset_safe:
-            raise _fw_too_old("recover", running)
         from .iap import boot_mode_ready, flash_file
         if not args.file or not os.path.exists(args.file):
             raise SystemExit("pass --file <bin> for recovery")
+        # Recovery is for a board already in boot mode: the running firmware is
+        # unknown, so judge only the target. A target >= 2.0.13 keeps the rails
+        # up across the reset, so the MCU can reset itself into it.
+        if not _fw_reset_is_safe(args.version_flag):
+            raise SystemExit(
+                "recover needs --version <target firmware version, 2.0.13 or newer> "
+                "with --file; the target must be able to keep the 5V rail up across "
+                "the reset")
         if not boot_mode_ready():
             raise SystemExit(
                 "bootloader is not answering: pull BOOT1 (PA9) low, power-cycle "
@@ -242,6 +261,8 @@ def firmware_cli(argv):
         if not os.path.exists(args.file):
             raise SystemExit("file not found: %s" % args.file)
         path, target, size = args.file, "(local file)", os.path.getsize(args.file)
+        if version:
+            target = "%s (local file)" % version
     else:
         target = version or "latest"
         size = 0
@@ -261,12 +282,16 @@ def firmware_cli(argv):
     from .iap import boot_mode_ready
     in_boot = boot_mode_ready()
     if in_boot:
-        current = "unknown (board is in boot mode)"
+        current = "board is in boot mode (app not running)"
+    elif not running:
+        raise SystemExit(
+            "cannot communicate with PiPower5 over I2C (connection failed). "
+            "Check the board is powered and the pipower5 driver is loaded, then try again.")
 
     # The reset is safe only when the firmware that boots next keeps the rails
     # up (2.0.13 and newer), so update looks at the target, not at the running
     # version. A local file has no version to check and stays on the safe side.
-    reset_safe = _fw_reset_is_safe(target)
+    reset_safe = _fw_reset_is_safe(version if args.file else target)
 
     print("")
     print("Current firmware : %s" % current)
@@ -287,7 +312,10 @@ def firmware_cli(argv):
             raise SystemExit("aborted")
 
     from .iap import boot_mode_ready
-    _check_update_conditions()
+    # A board sitting in boot mode has no running app to read USB-C/DEFAULT_ON
+    # from, but its bootloader can still be flashed; the post-flash MCU reset
+    # starts the new firmware by itself.
+    _check_update_conditions(allow_boot=in_boot)
 
     def bar(label):
         last = {"pct": -1}
