@@ -134,6 +134,7 @@ struct pipower5_device {
   u8 shutdown_request;
   u8 shutdown_candidate;      /* last non-zero request awaiting confirmation */
   u8 shutdown_confirm_count;  /* consecutive identical requests seen so far */
+  unsigned long shutdown_grace_until; /* don't act on MCU shutdown requests before this (startup grace) */
   bool status_initialized;    /* first full status read completed */
   u8 fw_major;
   u8 fw_minor;
