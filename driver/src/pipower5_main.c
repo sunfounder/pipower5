@@ -67,6 +67,11 @@ module_param(shutdown_confirm, uint, 0644);
 MODULE_PARM_DESC(shutdown_confirm,
                  "Consecutive identical MCU shutdown requests required before acting (default 3)");
 
+unsigned int shutdown_grace = 10;
+module_param(shutdown_grace, uint, 0644);
+MODULE_PARM_DESC(shutdown_grace,
+                 "Seconds after driver load where MCU shutdown requests are ignored (startup grace, default 10)");
+
 /*
  * Fix sysfs permissions for non-root users.
  *
@@ -308,6 +313,17 @@ static void pipower5_poll_work(struct work_struct *work) {
         pi_dev->shutdown_candidate = SHUTDOWN_REQUEST_NONE;
       }
       pi_dev->shutdown_confirm_count = 0;
+    } else if (time_before(jiffies, pi_dev->shutdown_grace_until)) {
+      /* Startup / PD-negotiation settle window: a request seen here may be a
+       * transient (e.g. 20V -> 15V PDO switch), so restart the confirmation. */
+      if (pi_dev->shutdown_request != SHUTDOWN_REQUEST_NONE &&
+          pi_dev->shutdown_request != pi_dev->shutdown_candidate) {
+        pipower5_log_event(pi_dev,
+                           "SHUTDOWN request %u ignored during startup grace (bat=%d%%)",
+                           pi_dev->shutdown_request, pi_dev->battery_percentage);
+      }
+      pi_dev->shutdown_candidate = SHUTDOWN_REQUEST_NONE;
+      pi_dev->shutdown_confirm_count = 0;
     } else if (pipower5_shutdown_request_confirmed(pi_dev)) {
       pipower5_handle_shutdown(pi_dev);
     }
@@ -337,6 +353,7 @@ static int pipower5_probe(struct i2c_client *client) {
   pi_dev->client = client;
   mutex_init(&pi_dev->lock);
   pi_dev->vbus_enabled = true;  /* VBUS starts enabled */
+  pi_dev->shutdown_grace_until = jiffies + (unsigned long)shutdown_grace * HZ;
 
   /* Create device under /sys/class/pipower5/ as virtual device.
    * Using NULL parent avoids I2C device directory permission issues
