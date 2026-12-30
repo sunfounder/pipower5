@@ -18,6 +18,15 @@ from .device import DEVICE_PATH, MODULE_PATH, POWER_SUPPLY_PATH
 
 HWMON_ROOT = os.environ.get("PIPOWER5_HWMON_ROOT", "/sys/class/hwmon")
 HWMON_RAILS_NAME = "pipower5_rails"
+VENDOR_GROUPS = {
+    "firmware_version": "pipower5_info", "board_id": "pipower5_info",
+    "default_on": "pipower5_info", "battery_internal_resistor": "pipower5_info",
+    "charge_current_max": "pipower5_info",
+    "buzzer_volume": "pipower5_buzzer", "buzz_on": "pipower5_buzzer",
+    "buzz_seq": "pipower5_buzzer", "buzzer_play": "pipower5_buzzer",
+    "vbus_enable": "pipower5_test",
+    "events": "pipower5_state",
+}
 
 
 class FeatureUnavailable(NotImplementedError):
@@ -67,6 +76,21 @@ def _hw(name):
     return _read(os.path.join(_hwmon_rails(), name))
 
 
+def _vendor_path(name):
+    group = VENDOR_GROUPS.get(name)
+    if not group:
+        return None
+    path = os.path.join(_hwmon_rails(), group, name)
+    return path if os.path.exists(path) else None
+
+
+def vendor_extras_available():
+    try:
+        return any(_vendor_path(name) for name in VENDOR_GROUPS)
+    except (OSError, FileNotFoundError):
+        return False
+
+
 def _plugged_in():
     # The standards-only driver reports DISCHARGING only while the MCU really
     # runs from battery; the legacy driver exposed the raw register bit.
@@ -103,6 +127,11 @@ def _read_standard(name):
         return _read(os.path.join(MODULE_PATH, "version"))
     if name == "shutdown_percentage":
         return _module_param("shutdown_percentage")
+    if name in VENDOR_GROUPS:
+        path = _vendor_path(name)
+        if path:
+            return _read(path)
+        raise FeatureUnavailable(name)
     if name == "estimated_runtime":
         try:
             current = int(_ps("current_now"))
@@ -112,8 +141,6 @@ def _read_standard(name):
         if current >= 0:
             return "0"
         return str(charge * 3600 // -current)
-    if name in ("firmware_version",):
-        return "unknown"
     if name in ("default_on", "charge_current_max", "buzzer_volume", "buzz_on",
                 "shutdown_request", "power_button_state", "power_failure_test",
                 "events", "buzz_seq", "board_id", "battery_internal_resistor"):
@@ -141,6 +168,19 @@ def write_sysfs(name, value):
     if name == "shutdown_percentage":
         param = os.path.join(MODULE_PATH, "parameters", "shutdown_percentage")
         with open(param, "w", encoding="utf-8") as handle:
+            handle.write(str(value))
+        return
+    if name == "battery_full_capacity":
+        path = os.path.join(POWER_SUPPLY_PATH, "charge_full_design")
+        if not os.path.exists(path):
+            raise FeatureUnavailable(name)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(str(int(value) * 1000))
+        return
+    path = _vendor_path(name)
+    if path:
+        # Let PermissionError surface instead of claiming the feature is missing.
+        with open(path, "w", encoding="utf-8") as handle:
             handle.write(str(value))
         return
     raise FeatureUnavailable(name)
