@@ -38,6 +38,7 @@ def _load_mod(name, path):
 # Load in dependency order: version → device → pipower5 → __init__
 _ver  = _load_mod("pipower5.version",   os.path.join(_INNER_PKG, "version.py"))
 _dev  = _load_mod("pipower5.device",    os.path.join(_INNER_PKG, "device.py"))
+_backend = _load_mod("pipower5.backend", os.path.join(_INNER_PKG, "backend.py"))
 _p5   = _load_mod("pipower5.pipower5",  os.path.join(_INNER_PKG, "pipower5.py"))
 _init = _load_mod("pipower5",           os.path.join(_INNER_PKG, "__init__.py"))
 

@@ -1,6 +1,7 @@
 import os
 from enum import IntEnum, StrEnum
-from .device import check_pipower5_connected, DEVICE_PATH
+from .device import check_pipower5_connected
+from .backend import FeatureUnavailable, mode as backend_mode, read_sysfs, vendor_extras_available, write_sysfs
 
 BAT_MAX_CAPACITY = 2000  # mAh - fallback if the driver lacks battery_full_capacity
 
@@ -53,6 +54,8 @@ class PiPower5:
 
     def __init__(self):
         check_pipower5_connected()
+        self.is_standard_driver = backend_mode() == "standard"
+        self.has_legacy_extras = (not self.is_standard_driver) or vendor_extras_available()
         # Keep the attribute in sync with the driver config for callers that
         # still read PiPower5.BAT_MAX_CAPACITY directly.
         try:
@@ -64,8 +67,7 @@ class PiPower5:
 
     @staticmethod
     def _read_sysfs(name):
-        with open(f"{DEVICE_PATH}/{name}", "r") as f:
-            return f.read().strip()
+        return read_sysfs(name)
 
     @classmethod
     def _read_sysfs_int(cls, name):
@@ -73,46 +75,103 @@ class PiPower5:
 
     @staticmethod
     def _write_sysfs(name, value):
-        with open(f"{DEVICE_PATH}/{name}", "w") as f:
-            f.write(str(value))
+        return write_sysfs(name, value)
 
     # ---- Sensor reads ----
 
-    read_input_voltage       = lambda self: self._read_sysfs_int("input_voltage")
-    read_input_current       = lambda self: self._read_sysfs_int("input_current")
-    read_input_power         = lambda self: self._read_sysfs_int("input_power")
-    read_output_voltage      = lambda self: self._read_sysfs_int("output_voltage")
-    read_output_current      = lambda self: self._read_sysfs_int("output_current")
-    read_output_power        = lambda self: self._read_sysfs_int("output_power")
-    read_battery_voltage     = lambda self: self._read_sysfs_int("battery_voltage")
-    read_battery_current     = lambda self: self._read_sysfs_int("battery_current")
-    read_battery_percentage  = lambda self: self._read_sysfs_int("battery_percentage")
-    read_battery_capacity    = lambda self: self._read_sysfs_int("battery_capacity")
-    read_is_input_plugged_in = lambda self: bool(self._read_sysfs_int("is_input_plugged_in"))
-    read_is_charging         = lambda self: bool(self._read_sysfs_int("is_charging"))
-    read_power_source        = lambda self: PowerSource(self._read_sysfs_int("power_source"))
-    read_shutdown_percentage = lambda self: self._read_sysfs_int("shutdown_percentage")
-    read_firmware_version    = lambda self: self._read_sysfs("firmware_version")
-    read_driver_version      = lambda self: self._read_sysfs("driver_version")
-    read_default_on          = lambda self: bool(self._read_sysfs_int("default_on"))
-    get_max_charge_current   = lambda self: self._read_sysfs_int("charge_current_max") * 100
-    read_estimated_runtime   = lambda self: self._read_sysfs_int("estimated_runtime")
-    read_buzzer_volume       = lambda self: self._read_sysfs_int("buzzer_volume")
-    read_power_btn           = lambda self: ButtonState(self._read_sysfs_int("power_button_state"))
+    def read_input_voltage(self):
+        return self._read_sysfs_int("input_voltage")
+
+    def read_input_current(self):
+        return self._read_sysfs_int("input_current")
+
+    def read_input_power(self):
+        return self._read_sysfs_int("input_power")
+
+    def read_output_voltage(self):
+        return self._read_sysfs_int("output_voltage")
+
+    def read_output_current(self):
+        return self._read_sysfs_int("output_current")
+
+    def read_output_power(self):
+        return self._read_sysfs_int("output_power")
+
+    def read_battery_voltage(self):
+        return self._read_sysfs_int("battery_voltage")
+
+    def read_battery_current(self):
+        return self._read_sysfs_int("battery_current")
+
+    def read_battery_percentage(self):
+        return self._read_sysfs_int("battery_percentage")
+
+    def read_battery_capacity(self):
+        return self._read_sysfs_int("battery_capacity")
+
+    def read_is_input_plugged_in(self):
+        return bool(self._read_sysfs_int("is_input_plugged_in"))
+
+    def read_is_charging(self):
+        return bool(self._read_sysfs_int("is_charging"))
+
+    def read_power_source(self):
+        return PowerSource(self._read_sysfs_int("power_source"))
+
+    def read_shutdown_percentage(self):
+        return self._read_sysfs_int("shutdown_percentage")
+
+    def read_firmware_version(self):
+        return self._read_sysfs("firmware_version")
+
+    def read_driver_version(self):
+        return self._read_sysfs("driver_version")
+
+    def read_default_on(self):
+        try:
+            return bool(self._read_sysfs_int("default_on"))
+        except FeatureUnavailable:
+            return None
+
+    def get_max_charge_current(self):
+        try:
+            return self._read_sysfs_int("charge_current_max") * 100
+        except FeatureUnavailable:
+            return None
+
+    def read_estimated_runtime(self):
+        return self._read_sysfs_int("estimated_runtime")
+
+    def read_buzzer_volume(self):
+        return self._read_sysfs_int("buzzer_volume")
+
+    def read_power_btn(self):
+        try:
+            return ButtonState(self._read_sysfs_int("power_button_state"))
+        except FeatureUnavailable:
+            return ButtonState.RELEASED
+
     @classmethod
     def _try_read_sysfs_int(cls, name, default=0):
         try:
             return int(cls._read_sysfs(name))
-        except (FileNotFoundError, ValueError):
+        except (FileNotFoundError, ValueError, FeatureUnavailable):
             return default
 
-    read_shutdown_request    = lambda self: ShutdownRequest(
-        self._try_read_sysfs_int("shutdown_request", 0))
+    def read_shutdown_request(self):
+        # The upstream driver consumes shutdown requests in-kernel.
+        return ShutdownRequest(self._try_read_sysfs_int("shutdown_request", 0))
 
     # ---- Write operations ----
 
-    write_shutdown_percentage = lambda self, v: self._write_sysfs("shutdown_percentage", v)
-    set_buzzer_volume         = lambda self, v: self._write_sysfs("buzzer_volume", v)
+    def write_shutdown_percentage(self, v):
+        return self._write_sysfs("shutdown_percentage", v)
+
+    def set_buzzer_volume(self, v):
+        try:
+            return self._write_sysfs("buzzer_volume", v)
+        except FeatureUnavailable:
+            return False
 
     BAT_CAPACITY_MIN_MAH = 500
     BAT_CAPACITY_MAX_MAH = 20000
@@ -132,9 +191,9 @@ class PiPower5:
 
         try:
             self._write_sysfs("battery_full_capacity", mah)
-        except FileNotFoundError:
-            return False, ("driver does not expose battery_full_capacity, "
-                           "please upgrade the pipower5 driver")
+        except FeatureUnavailable:
+            return False, ("the standards-only kernel driver does not expose "
+                           "battery_full_capacity; use the legacy driver package")
         except (OSError, ValueError) as e:
             return False, f"failed to write sysfs: {e}"
 
@@ -191,12 +250,18 @@ class PiPower5:
         """Write buzz_on bitmask to kernel driver. events is a list of event name strings.
         Kernel filters per-event by bit position."""
         mask = self._events_to_bitmask(events)
-        self._write_sysfs("buzz_on", f"0x{mask:02X}")
+        try:
+            self._write_sysfs("buzz_on", f"0x{mask:02X}")
+        except FeatureUnavailable:
+            return False
         return mask
 
     def get_buzz_on(self):
         """Read current buzz_on bitmask from kernel. Returns int."""
-        raw = self._read_sysfs("buzz_on")
+        try:
+            raw = self._read_sysfs("buzz_on")
+        except FeatureUnavailable:
+            return None
         return int(raw, 16) if raw.startswith("0x") else int(raw)
 
     def test_smtp(self, config):
@@ -238,90 +303,21 @@ class PiPower5:
         """
         if not isinstance(sequence, str):
             raise TypeError(f"Expected str (event name), got {type(sequence)}")
-        self._write_sysfs("buzzer_play", sequence)
+        try:
+            self._write_sysfs("buzzer_play", sequence)
+        except FeatureUnavailable:
+            return False
+        return True
 
     def power_failure_simulation(self, test_time=60):
-        """Simulate power outage via kernel driver.
-        Writes progress/results to /opt/pipower5/blackout_simulation.*
-        for dashboard compatibility.
+        """Run the userspace VBUS-off discharge test and return its result.
+
+        The heavy lifting is in pipower5.power_failure.PowerFailureTest; VBUS
+        is always restored, including cancellation and exceptions.
         """
-        import json, time, os
+        from .power_failure import PowerFailureTest
 
-        OUT_DIR = "/opt/pipower5"
-        LOCK = f"{OUT_DIR}/blackout_simulation.lock"
-        JSON = f"{OUT_DIR}/blackout_simulation.json"
-        os.makedirs(OUT_DIR, exist_ok=True)
-
-        # Write lock file to signal test in progress
-        with open(LOCK, "w") as f:
-            f.write(f"{test_time}")
-
-        # Start the test via sysfs
-        self._write_sysfs("power_failure_test", str(test_time))
-
-        last_progress = -1
-        while True:
-            status = self._read_sysfs("power_failure_test")
-            if status.startswith("done "):
-                result = json.loads(status[5:])
-                bat_v_avg = result["bat_voltage_avg"] / 1000.0
-                bat_c_avg = result["bat_current_avg"] / 1000.0
-                delta_mah = result["delta_mah"] / 1000.0
-                est_runtime = result["estimated_runtime_s"]
-                est_h = est_runtime // 3600
-                est_m = (est_runtime % 3600) // 60
-
-                print(f"\nResults: {delta_mah:.1f}mAh used, "
-                      f"avg {bat_v_avg:.2f}V {bat_c_avg:.2f}A, "
-                      f"~{est_h}h{est_m}m runtime")
-
-                output = {
-                    "bat_mah_used": round(delta_mah, 3),
-                    "bat_percent_used": result.get("bat_percent_used", 0),
-                    "bat_voltage_avg": round(bat_v_avg, 3),
-                    "bat_current_avg": round(bat_c_avg, 3),
-                    "bat_power_avg": round(bat_v_avg * bat_c_avg, 3),
-                    "bat_voltage_max": result["bat_voltage_max"] / 1000.0,
-                    "bat_current_max": result["bat_current_max"] / 1000.0,
-                    "bat_power_max": round(
-                        result["bat_voltage_max"] * result["bat_current_max"] / 1e6, 3),
-                    "output_voltage_avg": round(result["out_voltage_avg"] / 1000.0, 3),
-                    "output_current_avg": round(result["out_current_avg"] / 1000.0, 3),
-                    "output_power_avg": round(
-                        result["out_voltage_avg"] * result["out_current_avg"] / 1e6, 3),
-                    "output_voltage_max": result["out_voltage_max"] / 1000.0,
-                    "output_current_max": result["out_current_max"] / 1000.0,
-                    "output_power_max": round(
-                        result["out_voltage_max"] * result["out_current_max"] / 1e6, 3),
-                    "battery_percentage": self.read_battery_percentage(),
-                    "shutdown_percentage": self.read_shutdown_percentage(),
-                    "available_time": est_runtime,
-                    "available_time_str": f"{est_h}h {est_m}m",
-                    "available_bat_capacity": result.get("available_bat_capacity", 0),
-                }
-                # Write JSON for dashboard
-                with open(JSON, "w") as f:
-                    json.dump(output, f, indent=2)
-                # Remove lock
-                if os.path.exists(LOCK):
-                    os.remove(LOCK)
-                return output
-            elif status.startswith("running"):
-                parts = status.split()
-                elapsed = int(parts[1])
-                total = int(parts[2])
-                if elapsed != last_progress:
-                    bar = int(elapsed / total * 20)
-                    pct_bat = self.read_battery_percentage()
-                    print(f"\r[{elapsed}s] {'#'*bar}{'.'*(20-bar)} "
-                          f"bat:{pct_bat}%", end="", flush=True)
-                    last_progress = elapsed
-            elif status.startswith("idle"):
-                print("Test was cancelled or did not start.")
-                if os.path.exists(LOCK):
-                    os.remove(LOCK)
-                return None
-            time.sleep(0.5)
+        return PowerFailureTest(self).run(test_time)
 
     # ---- Aggregate read ----
 

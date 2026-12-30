@@ -31,7 +31,8 @@ RESET  = "\033[0m"
 
 def is_connected() -> bool:
     """Check if the pipower5 kernel module is loaded."""
-    return os.path.exists(MODULE_PATH) or os.path.exists(DEVICE_PATH)
+    return (os.path.exists(MODULE_PATH) or os.path.exists(DEVICE_PATH)
+            or os.path.isdir(POWER_SUPPLY_PATH))
 
 def check_pipower5_connected():
     """Raise IOError if PiPower 5 driver is not loaded."""
@@ -112,7 +113,8 @@ def _print_check(name: str, ok: bool, detail: str = ""):
     print(msg)
 
 def _check_sysfs() -> tuple:
-    ok = os.path.exists(DEVICE_PATH) or os.path.exists(MODULE_PATH)
+    ok = (os.path.exists(DEVICE_PATH) or os.path.exists(MODULE_PATH)
+          or os.path.isdir(POWER_SUPPLY_PATH))
     return ok, "" if ok else "Driver not loaded or device not present. Reboot or run 'sudo modprobe pipower5'."
 
 def _check_module_loaded() -> tuple:
