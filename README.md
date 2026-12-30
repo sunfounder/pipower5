@@ -128,3 +128,7 @@ git clone -b feature/native-driver https://github.com/sunfounder/pipower5.git
 cd pipower5/driver && make && make install && sudo reboot
 cd .. && sudo pip3 install -e .
 ```
+
+## Upstream standards-only kernel driver
+
+`pipower5` automatically detects the legacy `/sys/class/pipower5/pipower5` driver or the upstream standards-only driver (`power_supply` + `pipower5_rails` hwmon). With the standard driver battery/rail telemetry, charging/input status, power button input and shutdown threshold continue to work. Vendor-only features (buzzer, power-failure simulation, raw event log, firmware/board id, default-on jumper readback, runtime full-capacity write) remain available only with the legacy out-of-tree driver; their Python accessors return a safe fallback or raise `pipower5.backend.FeatureUnavailable`.

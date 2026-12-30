@@ -672,12 +672,14 @@ def handle(args, board=None, current_config=None, config_path=None):
     if opt('is_charging'):
         print(f"Charging: {board.read_is_charging()}")
     if opt('default_on'):
-        print(f"Default on: {'on' if board.read_default_on() else 'off'}")
+        default_on = board.read_default_on()
+        print(f"Default on: {'unknown (not exposed by standard driver)' if default_on is None else ('on' if default_on else 'off')}")
     if opt('power_btn'):
         button_state = board.read_power_btn()
         print(f"Power button: {int(button_state)} - {button_state.name}")
     if opt('charging_current'):
-        print(f"Max charging current: {board.get_max_charge_current()} mA")
+        max_charge = board.get_max_charge_current()
+        print(f"Max charging current: {'unknown (not exposed by standard driver)' if max_charge is None else str(max_charge) + ' mA'}")
     if opt('all'):
         print_all(board)
     if opt('firmware'):
@@ -807,8 +809,8 @@ Battery:
 
 Internal:
     power button: {int(button_state)} - {button_state.name}
-    max charging current: {board.get_max_charge_current()} mA
-    default on: {'on' if board.read_default_on() else 'off'}
+    max charging current: {board.get_max_charge_current() if board.get_max_charge_current() is not None else 'unknown'} mA
+    default on: {('unknown' if board.read_default_on() is None else ('on' if board.read_default_on() else 'off'))}
     shutdown percentage: {board.read_shutdown_percentage()} %
     battery full capacity: {board.read_battery_full_capacity()} mAh
 
