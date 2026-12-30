@@ -60,7 +60,13 @@ def _check_update_conditions(allow_boot=False):
     except Exception:
         pass
     try:
-        if not board.read_default_on():
+        default_on = board.read_default_on()
+        if default_on is None:
+            raise SystemExit(
+                "The standards-only kernel driver does not expose the DEFAULT_ON "
+                "jumper state, so a safe MCU reset cannot be verified. Use the "
+                "legacy pipower5 driver for firmware updates.")
+        if not default_on:
             raise SystemExit(
                 "Set the DEFAULT_ON jumper on J7 to 2-3 (DEFAULT_ON - 3V3) so the "
                 "Pi keeps its power while the MCU resets.")
