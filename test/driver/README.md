@@ -21,3 +21,10 @@ Capture a new snapshot with `python3 capture_sysfs.py`.
 
 Current recorded DUT result (kernel 6.18.65+rpt-rpi-2712): 16/16 tests pass
 for both the original v2.1.7 module and the single-file refactor.
+
+## Standards-only upstream driver (current)
+
+After loading the refactored standards-only driver, run the same discovery; the
+legacy snapshot test is skipped if `/sys/class/pipower5` is absent, and the
+standard API tests in `test_pipower5_standard_api.py` exercise power_supply,
+hwmon (`pipower5` battery and `pipower5_rails` input/output), input and MODULE_VERSION.
